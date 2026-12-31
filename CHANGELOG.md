@@ -25,7 +25,7 @@ opt-out (contributed in PR #2).
 
 - Fixed SDL3: SONAME `libSDL3.so.0`, 1272 exported symbols matching the SDK SDL3, max `GLIBC_2.38`, hidraw/libudev and libusb strings present, Wayland/X11/ALSA/PulseAudio/PipeWire/Vulkan backend strings present; probe run confirmed SDL 3.4.14, the Vulkan GPU driver, `SDL_hid_init()` success and dynamic loading of `libudev.so.1`.
 - Repackaged AppImage: final extracted tree passes all packaging checks with max `GLIBC_2.38`, no game assets, and the fixed SDL3 matching `libSDL3.so.0`; `libudev.so.1` is loaded dynamically during `SDL_hid_init()`.
-- Windows x64 (`Madagascar3.exe`, `Madagascar3Launcher.exe`) and Linux x86-64 (`Madagascar3`, max GLIBC 2.38) builds compile and link with PR #2 included; the 4K presets and scaling opt-out still need in-game validation.
+- Windows x64 (`Madagascar3.exe`, `Madagascar3Launcher.exe`) and Linux x86-64 (`Madagascar3`, max GLIBC 2.38) builds compile and link with PR #2 included; the 4K presets and high-FPS scaling opt-out were validated in-game by unix-supremacist.
 
 ## 1.0.1 - 2026-12-31
 
