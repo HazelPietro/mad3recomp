@@ -1,4 +1,4 @@
-# Madagascar 3: The Video Game - PC Recompilation
+# Madagascar 3: The Video Game Recompiled
 
 A native Windows PC recompilation of **DreamWorks Madagascar 3: The Video Game** (Xbox 360, Title ID `44500801`), built with **ReXGlue 0.16.1** and **Clang**.
 
