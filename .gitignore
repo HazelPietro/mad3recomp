@@ -1,0 +1,41 @@
+﻿# Xbox 360 extracted game assets / ISO contents (large, copyrighted)
+/mad3/assets/
+/Madagascar 3 - PC/assets/
+*.iso
+*.xex
+
+# Build outputs and generated build caches
+/mad3/out/
+*.obj
+*.pch
+*.pdb
+*.ilk
+*.map
+*.lib
+*.exp
+*.dll
+*.exe
+
+# Runtime distribution files (source is under mad3/); keep only README
+/Madagascar 3 - PC/*
+!/Madagascar 3 - PC/README.txt
+
+# Local user configs (may contain machine paths/input settings)
+launcher.ini
+input.ini
+
+# Logs and temporary debug screenshots
+*.log
+/mad3/diagnostic-logs/
+/mad3/previous-user-test-logs/
+/mad3/*.png
+
+# Python caches
+__pycache__/
+*.pyc
+
+# Editor / OS junk
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

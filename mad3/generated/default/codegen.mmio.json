@@ -1,0 +1,136 @@
+{
+  "declared": [],
+  "guarded": [
+    {
+      "access": "write",
+      "address": "0x822D3B28",
+      "function": "0x822D3AA8",
+      "reason": "eieio"
+    },
+    {
+      "access": "read",
+      "address": "0x822D6A48",
+      "function": "0x822D6A40",
+      "reason": "offset"
+    },
+    {
+      "access": "write",
+      "address": "0x822D6A58",
+      "function": "0x822D6A50",
+      "reason": "offset"
+    },
+    {
+      "access": "write",
+      "address": "0x822F81B4",
+      "function": "0x822F80D8",
+      "reason": "offset"
+    },
+    {
+      "access": "write",
+      "address": "0x822F8A0C",
+      "function": "0x822F8900",
+      "reason": "offset"
+    },
+    {
+      "access": "write",
+      "address": "0x822F8B44",
+      "function": "0x822F8A70",
+      "reason": "offset"
+    }
+  ],
+  "matched": [
+    {
+      "access": "write",
+      "address": "0x822CE7E8",
+      "block": "GPU",
+      "function": "0x822CE750",
+      "target": "0x7FC86110"
+    },
+    {
+      "access": "write",
+      "address": "0x822CE9F4",
+      "block": "GPU",
+      "function": "0x822CE880",
+      "target": "0x7FC86110"
+    },
+    {
+      "access": "write",
+      "address": "0x822D3594",
+      "block": "GPU",
+      "function": "0x822D3588",
+      "target": "0x7FC80714"
+    },
+    {
+      "access": "read",
+      "address": "0x822D36E0",
+      "block": "GPU",
+      "function": "0x822D3668",
+      "target": "0x7FC86544"
+    },
+    {
+      "access": "write",
+      "address": "0x822D401C",
+      "block": "GPU",
+      "function": "0x822D3DA0",
+      "target": "0x7FC80714"
+    },
+    {
+      "access": "write",
+      "address": "0x822D7AE0",
+      "block": "GPU",
+      "function": "0x822D7AD8",
+      "target": "0x7FC83214"
+    },
+    {
+      "access": "write",
+      "address": "0x822D7AEC",
+      "block": "GPU",
+      "function": "0x822D7AD8",
+      "target": "0x7FC83408"
+    },
+    {
+      "access": "read",
+      "address": "0x822E3388",
+      "block": "GPU",
+      "function": "0x822E3380",
+      "target": "0x7FC8112C"
+    },
+    {
+      "access": "read",
+      "address": "0x822E340C",
+      "block": "GPU",
+      "function": "0x822E3380",
+      "target": "0x7FC80E5C"
+    },
+    {
+      "access": "read",
+      "address": "0x822E7544",
+      "block": "GPU",
+      "function": "0x822E74A8",
+      "target": "0x7FC8112C"
+    },
+    {
+      "access": "read",
+      "address": "0x822F8084",
+      "block": "APU",
+      "function": "0x822F8078",
+      "target": "0x7FEA1800"
+    },
+    {
+      "access": "write",
+      "address": "0x822F892C",
+      "block": "APU",
+      "function": "0x822F8900",
+      "target": "0x7FEA1804"
+    },
+    {
+      "access": "write",
+      "address": "0x822F8A48",
+      "block": "APU",
+      "function": "0x822F8900",
+      "target": "0x7FEA1804"
+    }
+  ],
+  "unserved": [],
+  "unsupported": []
+}
