@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.0.1 - 2026-12-31
+
+Windows x64 and Linux x86-64 AppImage performance fix release.
+
+### Fixed
+
+- Eliminated lag/slowdown during the Pisa and New York trapeze circus acts. The trapeze act's script callback runs through our script VM hooks on every variable read/write, condition, binary operator and switch. Those hooks were performing expensive guest-memory safety checks and name scans on every instruction (the PubStunt `MAP_ReplayActive` probe resolved objects/names on every `1.0` assignment, the `gsPromotionalUnlocks` cache re-read the variable name on every read, and hub-only BEB UI patches ran in every gameplay map), inflating a normal tick to ~90 ms in New York and slowing simulation to ~10 updates/s.
+- Script hooks are now O(1) or gated to their relevant maps: cached `MAP_ReplayActive` handle comparison for PubStunt launch detection, hash-id-only validation for the `gsPromotionalUnlocks` cache, and BEB/end-cinematic-map gating for the UI expression and city-option switch patches. All existing behavior is unchanged.
+- Added a per-frame wall-clock budget to the fixed 30 Hz simulation catch-up so an expensive tick can no longer lock the loop into the maximum 8 catch-up ticks per frame (the previous failure mode dropped trapeze to 2–5 fps with 300–500 ms frames). Unrun catch-up ticks are dropped instead, and logged as `dropped ticks` in `MAD3 sim[...]`.
+
+### Verified
+
+- New York and Pisa trapeze acts hold ~30 updates/s with normal frame rates (New York ~43–49 fps instead of slowed gameplay); the 30 Hz simulation pacing, FPS caps, HUD/timers and all 1.0 features remain intact.
+
 ## 1.0 - 2026-12-31
 
 First official public release for Windows x64 and Linux x86-64 AppImage.

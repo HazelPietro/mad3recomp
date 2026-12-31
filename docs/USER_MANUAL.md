@@ -4,8 +4,8 @@ Madagascar 3: The Video Game Recompiled
 A native Windows and Linux PC recompilation of DreamWorks Madagascar 3: The Video Game
 (Xbox 360, Title ID 44500801), built with ReXGlue 0.16.1 and Clang.
 
-Version 1.0 - see CHANGELOG.md and the official GitHub releases
-(v1.0-windows and v1.0-linux).
+Version 1.0.1 - see CHANGELOG.md and the official GitHub releases
+(v1.0.1-windows and v1.0.1-linux).
 
 Run
 ---
@@ -54,7 +54,7 @@ title. If there is no launcher-verified disc, or the ISO was moved/changed, a
 direct launch shows a "Game disc required" error and exits; run the launcher
 to locate and verify the disc again.
 
-Linux AppImage (v1.0-linux)
+Linux AppImage (v1.0.1-linux)
 ---------------------------
 The Linux release is a self-contained x86-64 AppImage and has no separate GUI
 launcher; use the in-game F6 options menu and the config files it creates.
@@ -67,7 +67,7 @@ Requirements:
 
 Quick start:
   1. Download mad3recomp-x86_64.AppImage and README_LINUX.txt from the
-     v1.0-linux GitHub release and make the AppImage executable:
+     v1.0.1-linux GitHub release and make the AppImage executable:
        chmod +x mad3recomp-x86_64.AppImage
   2. Put your own Madagascar 3 .iso next to the AppImage, or pass an explicit
      path or extracted assets folder:

@@ -30,7 +30,8 @@ This file records hard constraints and practical workflow rules for working on t
 - RTA/IGT timers: `MM:SS.mmm` under 1 hour, `H:MM:SS.mmm` at/past 1 hour; F7/Back+Start pause, F8/hold LT+RT reset; auto-reset on new story.
 - F7/F8 are timer controls; the runtime achievements overlay is disabled and unbound (no default hotkey).
 - Linux x86-64 AppImage build (`v1.0-linux`): no bundled game assets; `default.xex` SHA-256 ownership check from extracted assets or GDFX ISO scan; runtime PC text replacements (all 7 languages), runtime mission-skip progression sync in `gsProgression` slots 0/4, 64 MiB retrying movescale scanner, localized Minigames label via loc keys `0x0513`/`0x5a97`, F6/F7/F8 support, AppImage `AppRun` config seeding; max GLIBC 2.38.
-- Official 1.0 releases: `v1.0-windows` (`mad3recomp-windows-x64.zip`) and `v1.0-linux` (`mad3recomp-x86_64.AppImage` + `README_LINUX.txt`); no game assets are ever included in releases.
+- Official 1.0.1 releases: `v1.0.1-windows` (`mad3recomp-windows-x64.zip`) and `v1.0.1-linux` (`mad3recomp-x86_64.AppImage` + `README_LINUX.txt`); original 1.0 releases remain at `v1.0-windows` / `v1.0-linux`. No game assets are ever included in releases.
+- Trapeze/minigame performance: fixed 30 Hz catch-up is capped by a wall-clock budget (unrun ticks dropped instead of spiraling); script VM hooks on `sub_821E2308`/`sub_821F2410`/`sub_821D6ED8`/`sub_821E1228`/`sub_8225D740` must stay O(1) or map-gated in gameplay (BEB-only UI patching) so hot script loops are not slowed down.
 
 ## Build workflow
 

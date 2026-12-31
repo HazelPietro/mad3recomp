@@ -13,10 +13,12 @@
 
 The repository intentionally excludes all game assets and runtime DLLs. You must provide them locally.
 
-## Official 1.0 releases
+## Official releases
 
-- Windows x64: GitHub release `v1.0-windows`, asset `mad3recomp-windows-x64.zip`.
-- Linux x86-64: GitHub release `v1.0-linux`, assets `mad3recomp-x86_64.AppImage` and `README_LINUX.txt`.
+- Latest 1.0.1 (trapeze performance fix):
+  - Windows x64: GitHub release `v1.0.1-windows`, asset `mad3recomp-windows-x64.zip`.
+  - Linux x86-64: GitHub release `v1.0.1-linux`, assets `mad3recomp-x86_64.AppImage` and `README_LINUX.txt`.
+- Original 1.0: GitHub releases `v1.0-windows` and `v1.0-linux` (same asset names).
 - SHA-256 checksums are included in each release's notes and `SHA256SUMS-*.txt` assets. Neither release contains game assets or ISO data.
 
 ## 1. Assets

@@ -452,6 +452,7 @@ std::atomic<u64> g_pending_replay_deadline_ms{0};
 std::atomic<bool> g_replay_expect_current{false};
 std::atomic<u64> g_replay_expect_deadline_ms{0};
 std::atomic<u32> g_map_replay_active_var{0};
+std::atomic<u32> g_map_replay_active_handle{0};
 std::atomic<u32> g_current_mission_var{0};
 std::atomic<int> g_switch_diag_logged{0};
 
@@ -1924,12 +1925,17 @@ void PrepareCityOptionsSwitch(const MemoryView& mv, u32 switch_obj) {
 REX_HOOK_RAW(sub_8225D740) {
   const u32 switch_obj = ctx.r3.u32;
   SwitchSwap swap{};
-  if (IsAlignedGuestPtr(switch_obj)) {
+  const int map_index = g_current_map_index.load(std::memory_order_relaxed);
+  const bool end_cine_map =
+      map_index == 4 || map_index == 5 || map_index == 6 || map_index == 7 ||
+      map_index == 8 || map_index == 10 || map_index == 11 || map_index == 13 ||
+      map_index == 14 || map_index == 60 || map_index == 61;
+  if ((map_index == 0 || end_cine_map) && IsAlignedGuestPtr(switch_obj)) {
     auto* memory = REX_GUEST_MEMORY();
     if (memory) {
       const MemoryView mv = memory->GetView();
-      PrepareCityOptionsSwitch(mv, switch_obj);
-      swap = PrepareEndSwitch(mv, switch_obj);
+      if (map_index == 0) PrepareCityOptionsSwitch(mv, switch_obj);
+      if (end_cine_map) swap = PrepareEndSwitch(mv, switch_obj);
     }
   }
   __imp__sub_8225D740(ctx, base);
@@ -2037,9 +2043,24 @@ REX_EXTERN(__imp__sub_821E2308);
 REX_HOOK_RAW(sub_821E2308) {
   const int pending = g_pending_replay_mission.load(std::memory_order_relaxed);
   const bool replay_menu = IsReplayMenuActive();
-  const bool check_pubstunt =
+  bool check_pubstunt =
       pending < 0 && !replay_menu && g_pubstunt_stage.load(std::memory_order_relaxed) == 0 &&
       static_cast<float>(ctx.f1.f64) == 1.0f;
+  // This setter runs for every script external-variable assignment. The
+  // PubStunt probe must stay O(1): compare the expression's variable id with
+  // the cached MAP_ReplayActive handle before resolving objects/names.
+  if (check_pubstunt) {
+    const u32 cached_handle = g_map_replay_active_handle.load(std::memory_order_relaxed);
+    if (cached_handle != 0u) {
+      auto* probe_memory = REX_GUEST_MEMORY();
+      u32 expr_handle = 0u;
+      if (probe_memory && IsAlignedGuestPtr(ctx.r3.u32)) {
+        auto h = probe_memory->GetView().TryLoad<u32>(ctx.r3.u32 + 8u);
+        if (h) expr_handle = *h;
+      }
+      if (expr_handle != cached_handle) check_pubstunt = false;
+    }
+  }
   auto* memory = (pending >= 0 || replay_menu || check_pubstunt) ? REX_GUEST_MEMORY() : nullptr;
   if (memory) {
     const MemoryView mv = memory->GetView();
@@ -2054,7 +2075,11 @@ REX_HOOK_RAW(sub_821E2308) {
       } else if (!g_replay_expect_current.load(std::memory_order_relaxed)) {
         if (static_cast<float>(ctx.f1.f64) == 1.0f) {
           const u32 var = ResolveExternalVariableObject(mv, ctx.r3.u32);
-          if (var != 0) g_map_replay_active_var.store(var, std::memory_order_relaxed);
+          if (var != 0) {
+            g_map_replay_active_var.store(var, std::memory_order_relaxed);
+            const u32 handle = mv.TryLoad<u32>(var + 68u).value_or(0);
+            if (handle != 0) g_map_replay_active_handle.store(handle, std::memory_order_relaxed);
+          }
           g_replay_expect_current.store(true, std::memory_order_relaxed);
           g_replay_expect_deadline_ms.store(now + 250, std::memory_order_relaxed);
           REXLOG_INFO("MAD3 replay: MAP_ReplayActive=1 seen, ready to redirect CurrentMission");
@@ -2085,6 +2110,8 @@ REX_HOOK_RAW(sub_821E2308) {
       const u32 var = ResolveExternalVariableObject(mv, ctx.r3.u32);
       if (var != 0 && ExternalVarNameIs(mv, var, "MAP_ReplayActive")) {
         g_map_replay_active_var.store(var, std::memory_order_release);
+        const u32 handle = mv.TryLoad<u32>(var + 68u).value_or(0);
+        if (handle != 0) g_map_replay_active_handle.store(handle, std::memory_order_relaxed);
       } else if (var != 0 && ExternalVarNameIs(mv, var, "CurrentMission")) {
         const int mission_id =
             static_cast<int>(static_cast<float>(ctx.f1.f64) + (ctx.f1.f64 >= 0.0 ? 0.5 : -0.5));
@@ -2106,8 +2133,11 @@ REX_HOOK_RAW(sub_821E2308) {
       // ShowOff/decorate row so the first map plays first. The game then reads
       // CurrentMission again for Setup_CityIndex and MAP_Mission_Launch.
       const u32 var = ResolveExternalVariableObject(mv, ctx.r3.u32);
-      if (var != 0 && ExternalVarNameIs(mv, var, "MAP_ReplayActive")) {
+      if (var != 0 && (g_map_replay_active_handle.load(std::memory_order_relaxed) != 0u ||
+                       ExternalVarNameIs(mv, var, "MAP_ReplayActive"))) {
         g_map_replay_active_var.store(var, std::memory_order_relaxed);
+        const u32 handle = mv.TryLoad<u32>(var + 68u).value_or(0);
+        if (handle != 0) g_map_replay_active_handle.store(handle, std::memory_order_relaxed);
         float cur_f = 0.0f;
         if (ReadExternalFloat(mv, "CurrentMission", &cur_f)) {
           const int cur = static_cast<int>(cur_f + (cur_f >= 0.0f ? 0.5f : -0.5f));
@@ -2328,13 +2358,17 @@ bool PatchCircusUnlockOverride(const MemoryView& mv, u32 self);
 
 REX_EXTERN(__imp__sub_821D6ED8);
 REX_HOOK_RAW(sub_821D6ED8) {
-  auto* memory = REX_GUEST_MEMORY();
-  if (memory) {
-    const MemoryView mv = memory->GetView();
-    const u32 self = ctx.r3.u32;
-    if (IsAlignedGuestPtr(self)) {
-      const u32 cond = UntagExprPtr(FastExprLoadU32(mv, self + 12));
-      if (cond != 0) PatchRomeFinishedGuard(mv, cond);
+  // Only the hub (BEB) UI scripts contain the Rome-finished guard. Avoid
+  // touching guest memory for every script condition in gameplay maps.
+  if (g_in_beb_map.load(std::memory_order_relaxed)) {
+    auto* memory = REX_GUEST_MEMORY();
+    if (memory) {
+      const MemoryView mv = memory->GetView();
+      const u32 self = ctx.r3.u32;
+      if (IsAlignedGuestPtr(self)) {
+        const u32 cond = UntagExprPtr(FastExprLoadU32(mv, self + 12));
+        if (cond != 0) PatchRomeFinishedGuard(mv, cond);
+      }
     }
   }
   __imp__sub_821D6ED8(ctx, base);
@@ -2342,11 +2376,16 @@ REX_HOOK_RAW(sub_821D6ED8) {
 
 REX_EXTERN(__imp__sub_821E1228);
 REX_HOOK_RAW(sub_821E1228) {
-  auto* memory = REX_GUEST_MEMORY();
-  if (memory) {
-    const MemoryView mv = memory->GetView();
-    PatchCityPipGate(mv, ctx.r3.u32);
-    PatchCircusUnlockOverride(mv, ctx.r3.u32);
+  // The city-pip gate and circus unlock override are hub UI expressions.
+  // Skipping them in gameplay maps removes per-operator overhead from the
+  // script VM during missions/minigames.
+  if (g_in_beb_map.load(std::memory_order_relaxed)) {
+    auto* memory = REX_GUEST_MEMORY();
+    if (memory) {
+      const MemoryView mv = memory->GetView();
+      PatchCityPipGate(mv, ctx.r3.u32);
+      PatchCircusUnlockOverride(mv, ctx.r3.u32);
+    }
   }
   __imp__sub_821E1228(ctx, base);
 }
@@ -3239,8 +3278,7 @@ u32 FindPromotionalUnlocksVarId(const MemoryView& mv) {
   u32 id = g_promotional_unlocks_var_id.load(std::memory_order_relaxed);
   if (id != 0) {
     const u32 var = FastExprLoadU32(mv, 0x8249B800u + (id & 0xFFFFu) * 4u);
-    if (var >= 0x10000u && FastExprLoadU32(mv, var + 68u) == id &&
-        GuestNameEqualsSimple(mv, var, "gsPromotionalUnlocks")) {
+    if (var >= 0x10000u && FastExprLoadU32(mv, var + 68u) == id) {
       return id;
     }
   }
@@ -3625,6 +3663,7 @@ struct Mad3SimClock {
   u64 interval_ticks = 0;
   u64 interval_skips = 0;
   u64 interval_catchup = 0;
+  u64 interval_dropped = 0;
   u64 total_stalls = 0;
 };
 
@@ -3728,19 +3767,48 @@ u32 Mad3SimNextDelta() {
   return kMad3SimDeltaUnits;
 }
 
+// Catch-up budget. Some loops have expensive simulation ticks (for example the
+// trapeze act's update takes most of a 33 ms frame). Without a wall-clock cap
+// a single slow frame makes several catch-up ticks run inside one frame, which
+// pushes the next frame even further behind and locks the loop into the maximum
+// catch-up count (hundreds of ms per frame, only a few presents per second).
+// Stop running extra ticks as soon as another one would exceed roughly one
+// simulation period; the unrun ticks are simply dropped so the simulation slows
+// to the tick rate the CPU can sustain instead of spiraling.
+bool Mad3SimTickBudgetExceeded(std::chrono::steady_clock::time_point frame_start,
+                               std::chrono::steady_clock::time_point tick_start,
+                               std::chrono::steady_clock::time_point tick_end) {
+  const double frame_elapsed =
+      std::chrono::duration<double>(tick_end - frame_start).count();
+  const double tick_cost =
+      std::chrono::duration<double>(tick_end - tick_start).count();
+  return frame_elapsed + tick_cost > kMad3SimPeriod * 1.05;
+}
+
+void Mad3SimDropTicks(Mad3SimClock& clk, int count) {
+  if (count <= 0) return;
+  const u64 dropped = static_cast<u64>(count);
+  clk.interval_dropped += dropped;
+  clk.interval_ticks = clk.interval_ticks > dropped ? clk.interval_ticks - dropped : 0;
+  const u64 catchup = clk.interval_catchup < dropped ? clk.interval_catchup : dropped;
+  clk.interval_catchup -= catchup;
+}
+
 void Mad3SimLog(Mad3SimClock& clk, std::chrono::steady_clock::time_point now, const char* tag) {
   const double log_elapsed =
       std::chrono::duration<double>(now - clk.log_time).count();
   if (log_elapsed >= 5.0) {
     REXLOG_INFO(
         "MAD3 sim[{}]: {:.2f} updates/s (target 30), calls/s {:.1f}, skipped {}, "
-        "catch-up ticks {}, stalls {}",
+        "catch-up ticks {}, dropped ticks {}, stalls {}",
         tag, clk.interval_ticks / log_elapsed, clk.interval_frames / log_elapsed,
-        clk.interval_skips, clk.interval_catchup, clk.total_stalls);
+        clk.interval_skips, clk.interval_catchup, clk.interval_dropped,
+        clk.total_stalls);
     clk.interval_frames = 0;
     clk.interval_ticks = 0;
     clk.interval_skips = 0;
     clk.interval_catchup = 0;
+    clk.interval_dropped = 0;
     clk.log_time = now;
   }
 }
@@ -3784,6 +3852,7 @@ REX_HOOK_RAW(sub_82165DA8) {
     const u32 main_obj = ctx.r17.u32;
     const u32 screen = ctx.r31.u32;
     for (int i = 0; i < ticks; ++i) {
+      const auto tick_start = Clock::now();
       const u32 dt_units = Mad3SimNextDelta();
 
       PPCContext call = ctx;
@@ -3812,10 +3881,15 @@ REX_HOOK_RAW(sub_82165DA8) {
         call.lr = kMad3MainWorldCallerLr;
         __imp__sub_822B5B28(call, base);
       }
+      const auto tick_end = Clock::now();
       if (pause_mv) {
         const bool before = paused;
         UpdatePauseState(*pause_mv, &paused);
         if (paused || paused != before) break;
+      }
+      if (i + 1 < ticks && Mad3SimTickBudgetExceeded(now, tick_start, tick_end)) {
+        Mad3SimDropTicks(clk, ticks - i - 1);
+        break;
       }
     }
     // Next main-loop iteration must redraw the newly simulated state.
@@ -3872,6 +3946,7 @@ REX_HOOK_RAW(sub_822B71B8) {
       PatchLocalizedStringTables(mv);
     }
     for (int i = 0; i < ticks; ++i) {
+      const auto tick_start = Clock::now();
       const u32 dt_units = Mad3SimNextDelta();
 
       PPCContext call = ctx;
@@ -3900,6 +3975,11 @@ REX_HOOK_RAW(sub_822B71B8) {
           result = call.r3.u32;
         }
         g_mad3_b9818_last_result = result;
+      }
+      const auto tick_end = Clock::now();
+      if (i + 1 < ticks && Mad3SimTickBudgetExceeded(now, tick_start, tick_end)) {
+        Mad3SimDropTicks(clk, ticks - i - 1);
+        break;
       }
     }
     g_mad3_alt_render_needed = true;
@@ -3951,6 +4031,7 @@ REX_HOOK_RAW(sub_822BA4D8) {
   if (ticks > 0) {
     const u32 state = ctx.r3.u32;
     for (int i = 0; i < ticks; ++i) {
+      const auto tick_start = Clock::now();
       const u32 dt_units = Mad3SimNextDelta();
 
       PPCContext call = ctx;
@@ -3966,11 +4047,15 @@ REX_HOOK_RAW(sub_822BA4D8) {
       call = ctx;
       call.r3.u32 = state;
       __imp__sub_822BA908(call, base);
-
+      const auto tick_end = Clock::now();
       if (pause_mv) {
         const bool before = paused;
         UpdatePauseState(*pause_mv, &paused);
         if (paused || paused != before) break;
+      }
+      if (i + 1 < ticks && Mad3SimTickBudgetExceeded(now, tick_start, tick_end)) {
+        Mad3SimDropTicks(clk, ticks - i - 1);
+        break;
       }
     }
     g_mad3_alt_render_needed = true;
@@ -4280,6 +4365,14 @@ REX_HOOK_RAW(sub_821E8858) {
             // Loading the hub map (BEB): BEB script objects may be reloaded,
             // so resolve GAME_ResetExternalsForNewStory again in the hub.
             g_in_beb_map.store(true, std::memory_order_relaxed);
+            const u32 replay_var = FindExternalVarObject(mv, "MAP_ReplayActive");
+            if (replay_var != 0) {
+              g_map_replay_active_var.store(replay_var, std::memory_order_relaxed);
+              const u32 replay_handle = ReadU32Safe(mv, replay_var + 68u);
+              if (replay_handle != 0) {
+                g_map_replay_active_handle.store(replay_handle, std::memory_order_relaxed);
+              }
+            }
             g_reset_externals_fn_r3.store(0u, std::memory_order_relaxed);
             g_cityopts_switch_ready.store(false, std::memory_order_relaxed);
             g_cityopts_case0_obj.store(0u, std::memory_order_relaxed);

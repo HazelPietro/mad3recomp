@@ -6,14 +6,14 @@ This repository contains the host-side recompilation project: source code, launc
 
 > This project is not affiliated with or endorsed by DreamWorks, Activision, Bandai Namco, D3 Publisher, or the original developers. All game content belongs to its respective owners.
 
-## Official releases (v1.0)
+## Official releases (v1.0.1)
 
-Version 1.0 is published as two separate GitHub releases:
+Version 1.0.1 is published as two separate GitHub releases (Windows and Linux; includes the trapeze-act performance fix):
 
-- **Windows x64** - [`v1.0-windows`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0-windows): `mad3recomp-windows-x64.zip` (game executable, Win32 launcher, ReXGlue runtime DLLs, default configs, documentation and licenses; no game assets).
-- **Linux x86-64 AppImage** - [`v1.0-linux`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0-linux): `mad3recomp-x86_64.AppImage` plus `README_LINUX.txt` (self-contained runtime libraries and default configuration; no game assets).
+- **Windows x64** - [`v1.0.1-windows`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0.1-windows): `mad3recomp-windows-x64.zip` (game executable, Win32 launcher, ReXGlue runtime DLLs, default configs, documentation and licenses; no game assets).
+- **Linux x86-64 AppImage** - [`v1.0.1-linux`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0.1-linux): `mad3recomp-x86_64.AppImage` plus `README_LINUX.txt` (self-contained runtime libraries and default configuration; no game assets).
 
-Both releases require your own legally owned Xbox 360 disc image of Madagascar 3. Game assets are never bundled. Checksums are listed in the release notes and attached checksum files. See [`CHANGELOG.md`](CHANGELOG.md) for the 1.0 changes.
+The original 1.0 releases ([`v1.0-windows`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0-windows), [`v1.0-linux`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0-linux)) remain available. Both require your own legally owned Xbox 360 disc image of Madagascar 3. Game assets are never bundled. Checksums are listed in the release notes and attached checksum files. See [`CHANGELOG.md`](CHANGELOG.md) for the 1.0.1 changes.
 
 ## Features
 
@@ -77,7 +77,7 @@ You must supply your own legally owned Xbox 360 disc image and extract the game 
    - All `assets/Maps/*.map` files should remain original disc bytes. See `AGENTS.md`.
 
 3. **Run (Windows)**
-   - Download and extract `mad3recomp-windows-x64.zip` from the `v1.0-windows` release.
+   - Download and extract `mad3recomp-windows-x64.zip` from the `v1.0.1-windows` release.
    - Extract your own legally owned ISO's game assets into the `assets` folder next to `Madagascar3Launcher.exe` (the folder must include `default.xex` and the game data).
    - Double-click `Madagascar3Launcher.exe`.
    - Click **Locate ISO...** and select your own disc image.
@@ -85,7 +85,7 @@ You must supply your own legally owned Xbox 360 disc image and extract the game 
    - Click **Play**.
 
 4. **Run (Linux AppImage)**
-   - Download `mad3recomp-x86_64.AppImage` and `README_LINUX.txt` from the `v1.0-linux` release.
+   - Download `mad3recomp-x86_64.AppImage` and `README_LINUX.txt` from the `v1.0.1-linux` release.
    - Make it executable (`chmod +x mad3recomp-x86_64.AppImage`), put your own Madagascar 3 `.iso` next to it, and run it. You can also pass an explicit ISO/extracted-assets path (`./mad3recomp-x86_64.AppImage /path/to/game.iso`) or use `--game_data_root`.
    - The AppImage verifies `default.xex` by SHA-256, seeds `~/.config/Madagascar3/{Madagascar3.toml,input.ini,launcher.ini}` (HUD timers enabled), and applies PC text replacements, mission skips and 1.5x speed at runtime, so an unmodified ISO works without patched assets.
    - Requirements: x86-64 Linux, Vulkan-capable graphics drivers, glibc 2.38 or newer (Ubuntu 24.04+, Debian 13+, etc.).
