@@ -1,0 +1,79 @@
+# AGENTS.md - Operational rules for future AI/developers
+
+This file records hard constraints and practical workflow rules for working on this repository. Read it before modifying hooks or game data.
+
+## Hard constraints
+
+1. **Do not edit any `.map` file.** All `assets/Maps/*.map` files must remain exact original disc bytes. Previous attempts to patch BEB/other maps caused load hangs, black screens, or crashes.
+2. **The GAM mission-skip patch must remain active** with SHA-256:
+   `FF66E41712CD6DFF6711B0B645A1F4441B729EBD5CA9101688AD0F383D6EC2AC`
+   All runtime feature changes should be made in recompiled-code host hooks (or runtime in-memory script patching), not by editing map files.
+3. **Do not launch the game on the user's PC.** The user tests in-game. Assistants may inspect files/logs and processes read-only, build the executable, and rely on user testing/log evidence.
+4. **Preserve all prior features** when changing code; see the feature checklist below.
+5. **Do not commit or push without explicit user confirmation.** The repository is public; assets, logs, local configs, and credentials are excluded via `.gitignore`.
+
+## Preserve these features
+
+- Two-player co-op, keyboard support for both players, F6 options menu, launcher.
+- Window title `"Madagascar 3: The Video Game Recompiled"`, original logo, PC text replacements, Press START -> Recompiled.
+- P3/P4 slots removed; no OBS mode.
+- ISO ownership guard (launcher + direct-launch guard).
+- Achievements enabled: original XGI write path (`sub_822C1188` unhooked) and all Extras > Achievements rows visible.
+- Fixed real-time 30 Hz simulation independent of FPS cap; cap choices exactly 30, 60, 120, 240, unlocked; high-cap guest video mode scaling at startup.
+- Story mission skips for missions 5, 7, 9, 15, 20, 22, 29, 31, 35, 41, 43, 47, 48, including dialogue/subtitle relocation across all cities/languages.
+- Story > Replay menu at runtime: completed main missions only; real descriptions in host overlay; in-game descriptions empty; launch in replay mode; return to hub after completion; pause-menu Restart still reloads mission.
+- Minigames city-map menu: Poster Race, Escape, Supply Sprint(s), mail delivery/deliveries, Banana Dash per city; option label `Minigames`; BananaHavoc promotional flags forced active; launch in replay mode; return to hub.
+- Two-section Publicity Stunt chain (ShowOff -> Publicity Stunt) for all cities.
+- Character run speed 1.5x normally, 1.0x only during Publicity Stunt events and the four Escape missions.
+- Pause/unpause must not make the HUD disappear.
+- Circus kiosk city gating follows story progress; London Circus skip must not return.
+- RTA/IGT timers: `MM:SS.mmm` under 1 hour, `H:MM:SS.mmm` at/past 1 hour; F7/Back+Start pause, F8/hold LT+RT reset; auto-reset on new story.
+- HUD overlay hotkey F12 remains for runtime achievements overlay; F7/F8 are timer controls.
+
+## Build workflow
+
+Reference build environment: ReXGlue SDK 0.16.1, Clang 23.1.7, CMake 4.1.2, Ninja, Windows SDK 10.0.26100.
+
+From `mad3/`:
+
+```powershell
+cmake --preset win-amd64
+cmake --build --preset win-amd64-release -- -j 6
+```
+
+The executable is produced at `mad3/out/build/win-amd64/Release/Madagascar3.exe`. Copy it to the runtime folder `Madagascar 3 - PC/Madagascar3.exe` after a successful build (verify SHA-256 matches). Copy the launcher too if it changed.
+
+The build requires local extracted assets at `mad3/assets/` (at minimum `assets/default.xex` for the ReXGlue codegen target) even though `mad3/generated/default` is checked in. These assets are intentionally not in Git.
+
+## Where the code lives
+
+- `mad3/src/Madagascar3_hooks.cpp` - all runtime hooks and behavior changes (main file to edit).
+- `mad3/src/main.cpp` - runtime startup, disc guard, VSync forcing, timer resolution, F12 binding.
+- `mad3/src/input_router.cpp` - XAM input routing, P1/P2 controller/keyboard assignments, `input.ini`.
+- `mad3/src/recompiled_overlay.cpp` - in-game F6 ImGui options menu.
+- `mad3/src/hud_overlay.cpp` - FPS/RTA/IGT overlay rendering, formatting, loading-screen detection.
+- `mad3/launcher/launcher.cpp` - Win32 launcher, ISO verification, options UI.
+- `mad3/src/dialogue_data.h`, `mission_desc_data.h` - generated localized subtitle/objective tables compiled into the exe.
+- `mad3/tools/` - offline helpers for LOC/logo/badge patching.
+
+See `docs/DEVELOPMENT.md` for hook addresses, state machines, mission/map indices, and implementation notes.
+
+## Debugging and testing
+
+- User-facing runtime logs: `Madagascar 3 - PC/logs/Madagascar3.log` (or the runtime folder's `logs/`).
+- Ask the user to reproduce in-game and share the latest log when a runtime fix needs validation.
+- Log prefixes are listed in `README.md`; add concise `REXLOG_INFO("MAD3 ...")` messages for new behavior so future logs are diagnosable.
+- Build verification: run the build script/command, confirm the executable hash matches after copying to the runtime folder, and confirm the GAM hash is still `FF66E417...`.
+- Do not modify user saves or generated runtime configs in the repo; they are untracked.
+
+## Known pitfalls
+
+- `gpu.vsync=false` is forced in `main.cpp`/launcher; otherwise guest vblank limits high FPS caps. `timeBeginPeriod(1)` is enabled for accurate pacing.
+- Fixed 30 Hz uses engine delta units `20` per tick (`kMad3SimDeltaUnits`). Duplicate presents use `kMad3SwapIndexAddr = 0x824CF27C`.
+- `sub_822BA590` is a pause/transition sub-loop; its update call-site LRs are included in the pacing arrays.
+- Runtime script objects are loaded into guest memory and may move on map reload; cached function/object addresses must be validated or re-resolved in the BEB/hub map.
+- Replay launch requires capturing `MAP_ReplayActive`'s runtime variable object in `sub_821E2308`; mission completion is detected via `MAP_Mission_AdvanceID` in `sub_821E8858`.
+- Skipped-mission dialogue relocation must stay disabled while `MAP_ReplayActive` is true; replaying a skipped mission should play its original dialogue.
+- Replay menu grid has only six cells; curated lists are sized <=6 per city.
+- The Minigames menu replaces the city-map Banana Dash tile and includes Banana Dash as an entry so it remains playable.
+- Do not reintroduce London Circus skipping or old map-file patch experiments.
