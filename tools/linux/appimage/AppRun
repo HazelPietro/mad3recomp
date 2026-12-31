@@ -1,0 +1,41 @@
+#!/bin/sh
+set -e
+APPDIR="${APPDIR:-$(dirname "$(readlink -f "$0")")}"
+export LD_LIBRARY_PATH="$APPDIR/usr/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/Madagascar3"
+mkdir -p "$CONFIG_DIR"
+for f in Madagascar3.toml input.ini launcher.ini; do
+  if [ ! -e "$CONFIG_DIR/$f" ] && [ -e "$APPDIR/defaults/$f" ]; then
+    cp "$APPDIR/defaults/$f" "$CONFIG_DIR/$f"
+  fi
+done
+
+has_game_root=0
+for arg in "$@"; do
+  case "$arg" in
+    --game_data_root|--game_data_root=*) has_game_root=1 ;;
+  esac
+done
+
+if [ "$has_game_root" -eq 0 ]; then
+  if [ $# -gt 0 ] && [ "${1#-}" = "$1" ] && [ -e "$1" ]; then
+    first="$1"
+    shift
+    set -- --game_data_root "$first" "$@"
+  elif [ -z "${MAD3_GAME_ROOT:-}" ] && [ -n "${APPIMAGE:-}" ]; then
+    appdir="$(dirname "$APPIMAGE")"
+    if [ ! -d "$appdir/assets" ]; then
+      found=""
+      for iso in "$appdir"/*.iso; do
+        if [ -f "$iso" ]; then
+          if [ -n "$found" ]; then found=""; break; fi
+          found="$iso"
+        fi
+      done
+      if [ -n "$found" ]; then set -- --game_data_root "$found" "$@"; fi
+    fi
+  fi
+fi
+
+exec "$APPDIR/usr/bin/Madagascar3" "$@"

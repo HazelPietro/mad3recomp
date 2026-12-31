@@ -1,5 +1,32 @@
 # Changelog
 
+## 1.0.2 - 2027-01-01
+
+Windows x64 and Linux x86-64 AppImage release: Linux controller detection fix
+(GitHub issue #1) plus 16:9 QHD/1800p/4K presets and the high-FPS scaling
+opt-out (contributed in PR #2).
+
+### Fixed
+
+- Rebuilt the AppImage's bundled `libSDL3.so.0` from SDL 3.4.14 with Linux HIDAPI enabled. The ReXGlue SDK 0.16.1 Linux SDL3 was compiled without libudev/libusb development headers, so SDL's hidraw and libusb HIDAPI backends were compiled out and controllers such as the Steam Controller were not visible inside the AppImage.
+- The fixed SDL3 includes the Linux HIDAPI hidraw backend through dynamically loaded libudev (`libudev.so.1`) and the dynamically loaded libusb backend (`libusb-1.0.so.0`), while preserving the Wayland, X11, ALSA, PulseAudio, PipeWire and Vulkan backends, SONAME `libSDL3.so.0`, all 1272 exported SDL symbols, and a maximum GLIBC dependency of 2.38.
+
+### Added
+
+- 16:9 display presets in both the Windows launcher and the in-game F6 menu: 2560x1440 (QHD), 3200x1800 (1800p) and 3840x2160 (4K UHD) for both window and internal render resolution (render presets stop at 4K UHD; ReXGlue accepts up to 4095 px per axis). F6 lays out the seven window-size buttons in rows of four so the larger list stays usable.
+- New `mad3.scale_internal_resolution_for_fps` setting (bool, default `true`, requires restart), with checkboxes in the F6 menu (Graphics and shaders) and Windows launcher (Resolution and display). Turning it off keeps the full selected render mode at 60/120/240/Unlocked FPS caps instead of applying the startup high-FPS video-mode scaling (60 -> 75%, 120/240/Unlocked -> 56.25%); the startup log now reports `MAD3 video: high-FPS internal resolution scaling enabled/disabled`. Turning it on preserves the previous behavior.
+- Reproducible Linux AppImage packaging tooling:
+  - `tools/linux/build_sdl3.sh` downloads/verifies the pinned SDL 3.4.14 source tarball, builds it with Linux HIDAPI (`SDL_LIBUDEV`, `SDL_HIDAPI_JOYSTICK`, `SDL_HIDAPI_LIBUSB`/`SDL_HIDAPI_LIBUSB_SHARED`) and verifies the required backends, SONAME and GLIBC <= 2.38.
+  - `tools/linux/package_appimage.sh` stages the AppDir (executable, ReXGlue `.so`s, fixed SDL3, Tracy, libstdc++/libgcc/`libvulkan.so.1`, configs, docs/licenses), auto-builds the fixed SDL3 if needed, obtains pinned `appimagetool` 1.9.1 (SHA-256 verified), builds `mad3recomp-x86_64.AppImage`, and verifies both the staged AppDir and the final extracted AppImage for required files, absence of game assets, SDL3 HIDAPI/backends and the GLIBC 2.38 ceiling.
+  - `tools/linux/appimage/` contains the `AppRun`, desktop entry, icon, default configs and `README_LINUX.txt` template.
+- `docs/BUILDING.md` documents the full Linux executable build and AppImage packaging workflow.
+
+### Verified
+
+- Fixed SDL3: SONAME `libSDL3.so.0`, 1272 exported symbols matching the SDK SDL3, max `GLIBC_2.38`, hidraw/libudev and libusb strings present, Wayland/X11/ALSA/PulseAudio/PipeWire/Vulkan backend strings present; probe run confirmed SDL 3.4.14, the Vulkan GPU driver, `SDL_hid_init()` success and dynamic loading of `libudev.so.1`.
+- Repackaged AppImage: final extracted tree passes all packaging checks with max `GLIBC_2.38`, no game assets, and the fixed SDL3 matching `libSDL3.so.0`; `libudev.so.1` is loaded dynamically during `SDL_hid_init()`.
+- Windows x64 (`Madagascar3.exe`, `Madagascar3Launcher.exe`) and Linux x86-64 (`Madagascar3`, max GLIBC 2.38) builds compile and link with PR #2 included; the 4K presets and scaling opt-out still need in-game validation.
+
 ## 1.0.1 - 2026-12-31
 
 Windows x64 and Linux x86-64 AppImage performance fix release.

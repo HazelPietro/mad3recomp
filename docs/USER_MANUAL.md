@@ -4,8 +4,8 @@ Madagascar 3: The Video Game Recompiled
 A native Windows and Linux PC recompilation of DreamWorks Madagascar 3: The Video Game
 (Xbox 360, Title ID 44500801), built with ReXGlue 0.16.1 and Clang.
 
-Version 1.0.1 - see CHANGELOG.md and the official GitHub releases
-(v1.0.1-windows and v1.0.1-linux).
+Version 1.0.2 - see CHANGELOG.md and the official GitHub releases
+(v1.0.2-windows and v1.0.2-linux).
 
 Run
 ---
@@ -41,8 +41,7 @@ The launcher is the recommended way to start the game:
        mode scaling; turning it off keeps the chosen render mode at every cap
        (saved as mad3.scale_internal_resolution_for_fps in Madagascar3.toml).
      - Graphics and shaders: anisotropic filtering 1x-16x, FXAA Off/FXAA/
-       FXAA Extreme, supersampling 1x/2x, presentation dither on/off, and
-       high-FPS internal resolution scaling on/off.
+       FXAA Extreme, supersampling 1x/2x, presentation dither on/off.
      - On-screen tools: FPS counter, RTA speedrun timer, and IGT speedrun
        timer (pauses while a loading screen is active). Saved to launcher.ini
        and drawn in-game without blocking input. While playing:
@@ -62,20 +61,24 @@ title. If there is no launcher-verified disc, or the ISO was moved/changed, a
 direct launch shows a "Game disc required" error and exits; run the launcher
 to locate and verify the disc again.
 
-Linux AppImage (v1.0.1-linux)
----------------------------
+Linux AppImage (v1.0.2-linux)
+-----------------------------
 The Linux release is a self-contained x86-64 AppImage and has no separate GUI
 launcher; use the in-game F6 options menu and the config files it creates.
 
 Requirements:
   - x86-64 Linux desktop with Vulkan-capable graphics drivers.
   - glibc 2.38 or newer (Ubuntu 24.04+, Debian 13+, etc.).
+  - X11 or Wayland libraries and the normal desktop SDL3 runtime dependencies.
+    The bundled SDL3 includes Linux HIDAPI (hidraw via system libudev.so.1 and
+    libusb via libusb-1.0.so.0 when available), so controllers such as the
+    Steam Controller are detected.
   - Your own legally owned Xbox 360 disc image of Madagascar 3 (Title ID
     44500801); no game assets are included in the release.
 
 Quick start:
   1. Download mad3recomp-x86_64.AppImage and README_LINUX.txt from the
-     v1.0.1-linux GitHub release and make the AppImage executable:
+     v1.0.2-linux GitHub release and make the AppImage executable:
        chmod +x mad3recomp-x86_64.AppImage
   2. Put your own Madagascar 3 .iso next to the AppImage, or pass an explicit
      path or extracted assets folder:
@@ -534,7 +537,10 @@ fixed-30-Hz simulation pacing hook and other runtime fixes; in-game awards
 remain in the original game state while Xbox/XGI achievement writes are disabled.
 The Linux AppImage build uses the same host sources; it applies the PC text
 replacements (all seven languages), mission skips and 1.5x speed at runtime
-when booting your own ISO or extracted assets (see README_LINUX.txt). In-game
+when booting your own ISO or extracted assets (see README_LINUX.txt). The
+AppImage's bundled SDL3 3.4.14 is rebuilt with Linux HIDAPI (hidraw/libudev and
+libusb) and preserves the Wayland/X11/ALSA/PulseAudio/PipeWire/Vulkan backends
+and max GLIBC 2.38. In-game
 validation on Linux (Italian, 2026-12-31) confirmed the runtime text
 replacements, movescale scan, Minigames label key patch, pause HUD fix and
 disabled Xbox achievement writes. Built with ReXGlue SDK 0.16.1, Clang 23.1.7

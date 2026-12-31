@@ -1,0 +1,90 @@
+Madagascar 3: The Video Game Recompiled - Linux AppImage (Version @VERSION@)
+======================================================================
+
+Official release: https://github.com/HazelPietro/mad3recomp/releases/tag/@LINUX_TAG@
+
+This AppImage is a native Linux x86-64 build of the recompilation. It contains
+the game executable, ReXGlue runtime libraries, SDL3 (with Linux HIDAPI:
+hidraw/libudev and libusb backends), default configuration, and documentation.
+It does NOT contain the game itself or any Xbox 360 ISO game data.
+
+Requirements
+------------
+- x86-64 Linux desktop with Vulkan capable graphics drivers.
+- glibc 2.38 or newer (Ubuntu 24.04+, Debian 13+, etc.).
+- X11 or Wayland libraries and SDL3's normal runtime dependencies (libudev
+  for HIDAPI/hidraw controller enumeration; libusb is loaded when available).
+
+Provide your own legally owned Xbox 360 disc image of Madagascar 3
+(Title ID 44500801), or extracted game data containing the matching default.xex.
+The build verifies default.xex by SHA-256 before launch.
+
+Quick start (ISO directly)
+--------------------------
+Put your Madagascar 3 .iso file next to this AppImage and run the AppImage.
+If exactly one .iso is next to the AppImage, it is used automatically.
+You can also pass an explicit image or folder:
+
+  ./mad3recomp-x86_64.AppImage /path/to/game.iso
+  ./mad3recomp-x86_64.AppImage /path/to/extracted/assets
+
+or use ReXGlue's flag directly:
+
+  ./mad3recomp-x86_64.AppImage --game_data_root /path/to/game.iso
+
+Note: make the AppImage executable first:
+
+  chmod +x mad3recomp-x86_64.AppImage
+
+Extracted assets alternative
+----------------------------
+You can extract the game files from your ISO into one of these places:
+
+  ~/.config/Madagascar3/assets/          (default app data folder)
+  <folder containing the AppImage>/assets/
+
+The folder must contain default.xex and the rest of the extracted game files.
+
+Config, saves and logs
+----------------------
+On Linux/AppImage, ReXGlue stores writable files under:
+
+  ~/.config/Madagascar3/                 (or $XDG_CONFIG_HOME/Madagascar3)
+    Madagascar3.toml                     game settings (also written by F6)
+    input.ini                            player input assignment
+    launcher.ini                         HUD/timer toggles
+    logs/Madagascar3.log                 runtime log
+    user/                                saves and shader caches
+
+The AppImage seeds default config files on first run. To toggle the optional
+on-screen tools, edit ~/.config/Madagascar3/launcher.ini:
+
+  fps_counter=1
+  rta_timer=1
+  igt_timer=1
+
+Set a value to 0 to disable it.
+
+Modded behavior (PC text replacements in all seven languages, story mission
+skips and progression sync, 1.5x run speed with 1.0x in Publicity Stunt/Escape,
+Story > Replay, Minigames menu with its localized label, two-section Publicity
+Stunt, pause HUD fix, etc.) is applied at runtime, so an unmodified disc image
+works; no patched assets are required. Validated in-game with an Italian run.
+
+Version @VERSION@ fixes the bundled SDL3's Linux HIDAPI support so controllers
+that rely on hidraw/libudev or libusb (for example the Steam Controller) are
+detected. The bundled SDL3 still requires at most glibc 2.38. It also adds
+16:9 QHD (2560x1440), 1800p (3200x1800) and 4K UHD (3840x2160) window and
+render presets plus the "Scale internal resolution for high FPS caps" opt-out
+in F6 (saved as mad3.scale_internal_resolution_for_fps in Madagascar3.toml).
+
+F6 opens the in-game options menu (input, resolution, graphics, FPS cap).
+F7/Back+Start pauses or resumes the speedrun timers; F8/hold LT+RT resets them.
+In-game Extras > Achievements rows are listed; Xbox/XGI achievements, unlock
+toasts and the runtime achievements overlay are disabled.
+
+Windows x64 release: https://github.com/HazelPietro/mad3recomp/releases/tag/@WINDOWS_TAG@
+
+See README.txt in usr/share/doc/mad3recomp inside the AppImage (or the
+equivalent files in the release folder/GitHub) for the full feature, settings
+and keyboard/controller manual.

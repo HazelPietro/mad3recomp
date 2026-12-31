@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Madagascar 3: The Video Game Recompiled
+Comment=Native Linux PC recompilation of DreamWorks Madagascar 3
+Exec=Madagascar3
+Icon=mad3recomp
+Categories=Game;
+Terminal=false

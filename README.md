@@ -6,14 +6,14 @@ This repository contains the host-side recompilation project: source code, launc
 
 > This project is not affiliated with or endorsed by DreamWorks, Activision, Bandai Namco, D3 Publisher, or the original developers. All game content belongs to its respective owners.
 
-## Official releases (v1.0.1)
+## Official releases (v1.0.2 Windows / Linux)
 
-Version 1.0.1 is published as two separate GitHub releases (Windows and Linux; includes the trapeze-act performance fix):
+Version 1.0.2 includes the Linux AppImage controller detection fix (issue #1): the bundled SDL3 is rebuilt with Linux HIDAPI (hidraw/libudev and libusb) so controllers such as the Steam Controller are detected, while keeping the GLIBC 2.38 ceiling and all existing backends/features. Both Windows and Linux also add 16:9 QHD (2560x1440), 1800p (3200x1800) and 4K UHD (3840x2160) window/render presets and the `mad3.scale_internal_resolution_for_fps` opt-out (F6/launcher checkbox) that keeps the full render mode at high FPS caps when disabled.
 
-- **Windows x64** - [`v1.0.1-windows`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0.1-windows): `mad3recomp-windows-x64.zip` (game executable, Win32 launcher, ReXGlue runtime DLLs, default configs, documentation and licenses; no game assets).
-- **Linux x86-64 AppImage** - [`v1.0.1-linux`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0.1-linux): `mad3recomp-x86_64.AppImage` plus `README_LINUX.txt` (self-contained runtime libraries and default configuration; no game assets).
+- **Windows x64** - [`v1.0.2-windows`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0.2-windows): `mad3recomp-windows-x64.zip` (game executable, Win32 launcher, ReXGlue runtime DLLs, default configs, documentation and licenses; no game assets).
+- **Linux x86-64 AppImage** - [`v1.0.2-linux`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0.2-linux): `mad3recomp-x86_64.AppImage`, `README_LINUX.txt` and `SHA256SUMS-linux-1.0.2.txt` (self-contained runtime libraries and default configuration; no game assets).
 
-The original 1.0 releases ([`v1.0-windows`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0-windows), [`v1.0-linux`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0-linux)) remain available. Both require your own legally owned Xbox 360 disc image of Madagascar 3. Game assets are never bundled. Checksums are listed in the release notes and attached checksum files. See [`CHANGELOG.md`](CHANGELOG.md) for the 1.0.1 changes.
+The 1.0.1 releases include the trapeze-act performance fix ([`v1.0.1-windows`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0.1-windows), [`v1.0.1-linux`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0.1-linux); both superseded by 1.0.2). The original 1.0 releases ([`v1.0-windows`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0-windows), [`v1.0-linux`](https://github.com/HazelPietro/mad3recomp/releases/tag/v1.0-linux)) also remain available. All releases require your own legally owned Xbox 360 disc image of Madagascar 3. Game assets are never bundled. Checksums are listed in the release notes and attached checksum files. See [`CHANGELOG.md`](CHANGELOG.md) for details.
 
 ## Features
 
@@ -21,7 +21,7 @@ The original 1.0 releases ([`v1.0-windows`](https://github.com/HazelPietro/mad3r
 - Two-player local co-op with two controllers, two keyboard layouts, or mixed keyboard/controller assignments.
 - ISO ownership check: the launcher and direct-start guard verify the exact `default.xex` from the user's own Xbox 360 disc image.
 - Fixed **30 Hz** game simulation independent of rendered frame rate, with FPS cap choices **30 / 60 / 120 / 240 / Unlocked**.
-- Guest video-mode scaling for high FPS caps, render-once-per-tick presentation, optional graphics settings (anisotropic filtering, FXAA, supersampling, dither).
+- Guest video-mode scaling for high FPS caps (opt-out via `mad3.scale_internal_resolution_for_fps` or the F6/launcher checkbox), 16:9 QHD/1800p/4K window and render presets, render-once-per-tick presentation, optional graphics settings (anisotropic filtering, FXAA, supersampling, dither).
 - Speedrun HUD: FPS counter, RTA timer, and IGT timer (pauses on loading screens). Timers display `MM:SS.mmm` and switch to `H:MM:SS.mmm` past one hour.
 - PC text replacements (`Xbox 360`/`console` -> `PC`, main-menu `Press START` -> `Recompiled`) and restored original logo. Applied offline in the Windows release assets and at runtime (all seven languages) for the Linux ISO/assets path.
 - Story-mode mission skips for the 13 side-event missions (Poster Races, Supply Sprints, London mail deliveries); original mission rows and replay flags remain intact. The Windows assets use the pre-patched GAM; the Linux build applies the same progression skip and `CurrentMissionID`/`HighestMission` sync at runtime on an unmodified ISO.
@@ -44,6 +44,7 @@ The full user-facing feature and controls manual is in [`docs/USER_MANUAL.md`](d
 | `mad3/launcher/` | Win32 launcher: ISO verification, settings UI, HUD toggles, Play button |
 | `mad3/generated/default/` | ReXGlue-generated recompiled PowerPC C++ (16,336 functions, 72 translation units) |
 | `mad3/tools/` | Offline helper scripts (LOC text patching, logo/badge tools, Vicious archive reader) |
+| `tools/linux/` | Linux AppImage packaging (`build_sdl3.sh`, `package_appimage.sh`) and staging templates |
 | `mad3/CMakeLists.txt`, `mad3/CMakePresets.json` | Build configuration |
 | `mad3/Madagascar3_manifest.toml` | ReXGlue project manifest |
 | `docs/USER_MANUAL.md` | Detailed user manual (features, controls, settings, requirements) |
@@ -77,7 +78,7 @@ You must supply your own legally owned Xbox 360 disc image and extract the game 
    - All `assets/Maps/*.map` files should remain original disc bytes. See `AGENTS.md`.
 
 3. **Run (Windows)**
-   - Download and extract `mad3recomp-windows-x64.zip` from the `v1.0.1-windows` release.
+   - Download and extract `mad3recomp-windows-x64.zip` from the `v1.0.2-windows` release.
    - Extract your own legally owned ISO's game assets into the `assets` folder next to `Madagascar3Launcher.exe` (the folder must include `default.xex` and the game data).
    - Double-click `Madagascar3Launcher.exe`.
    - Click **Locate ISO...** and select your own disc image.
@@ -85,10 +86,10 @@ You must supply your own legally owned Xbox 360 disc image and extract the game 
    - Click **Play**.
 
 4. **Run (Linux AppImage)**
-   - Download `mad3recomp-x86_64.AppImage` and `README_LINUX.txt` from the `v1.0.1-linux` release.
+   - Download `mad3recomp-x86_64.AppImage` and `README_LINUX.txt` from the `v1.0.2-linux` release.
    - Make it executable (`chmod +x mad3recomp-x86_64.AppImage`), put your own Madagascar 3 `.iso` next to it, and run it. You can also pass an explicit ISO/extracted-assets path (`./mad3recomp-x86_64.AppImage /path/to/game.iso`) or use `--game_data_root`.
    - The AppImage verifies `default.xex` by SHA-256, seeds `~/.config/Madagascar3/{Madagascar3.toml,input.ini,launcher.ini}` (HUD timers enabled), and applies PC text replacements, mission skips and 1.5x speed at runtime, so an unmodified ISO works without patched assets.
-   - Requirements: x86-64 Linux, Vulkan-capable graphics drivers, glibc 2.38 or newer (Ubuntu 24.04+, Debian 13+, etc.).
+   - Requirements: x86-64 Linux, Vulkan-capable graphics drivers, glibc 2.38 or newer (Ubuntu 24.04+, Debian 13+, etc.), and the normal desktop X11/Wayland libraries. The bundled SDL3 includes Linux HIDAPI (hidraw via dynamically loaded libudev and libusb when available), so controllers such as the Steam Controller are detected.
    - F6 opens the in-game options menu; F7/F8 control the HUD timers; logs are in `~/.config/Madagascar3/logs/Madagascar3.log`.
 
 See [`docs/BUILDING.md`](docs/BUILDING.md) for build prerequisites and commands, and [`docs/USER_MANUAL.md`](docs/USER_MANUAL.md) for controls and full feature details.

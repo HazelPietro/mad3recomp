@@ -1,0 +1,23 @@
+[gpu]
+anisotropic_override = 1
+driver = 'vulkan'
+frame_limit = 30
+resolution_scale_x = 1
+resolution_scale_y = 1
+vsync = false
+
+    [gpu.xenos]
+    present_dither = false
+    swap_post_effect = 'none'
+
+[hid]
+drivers = 'sdl3'
+mnk_mode = false
+
+[ui]
+fullscreen = false
+title = 'Madagascar 3: The Video Game Recompiled'
+video_mode_height = 480
+video_mode_width = 854
+window_height = 720
+window_width = 1280
