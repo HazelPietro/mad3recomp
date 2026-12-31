@@ -430,12 +430,22 @@ bool VerifyLinuxGameRoot(const std::filesystem::path& game_root) {
 
 }  // namespace
 
+class Mad3Settings final : public rex::SettingOwner {
+ public:
+  Mad3Settings() : SettingOwner("mad3") {}
+
+  REX_SETTING(bool, scale_internal_resolution_for_fps, true,
+              "Scale the internal video mode down at startup for FPS caps above 30",
+              rex::kRequiresRestart);
+};
+
 class Madagascar3App : public rex::app::TitleApp {
  public:
   Madagascar3App() : TitleApp("Madagascar3", GetRecompiledModule()) {}
 
  protected:
   rex::Result<void> OnConfigure(rex::SettingsRegistry& settings) override {
+    REX_TRY_VOID(settings.Register(mad3_settings_));
 #if REX_PLATFORM_WIN32
     // Ownership guard for direct Madagascar3.exe launches. The launcher verifies the user's
     // Xbox 360 disc image and records it in launcher.ini; the game re-hashes the game's exact
@@ -615,6 +625,7 @@ class Madagascar3App : public rex::app::TitleApp {
   }
 
  private:
+  Mad3Settings mad3_settings_;
   std::jthread perf_thread_;
 };
 

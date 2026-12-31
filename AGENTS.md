@@ -19,7 +19,7 @@ This file records hard constraints and practical workflow rules for working on t
 - P3/P4 slots removed; no OBS mode.
 - ISO ownership guard (launcher + direct-launch guard).
 - In-game achievements only: all Extras > Achievements rows visible (Awards TableQuery filter removed); Xbox/XGI achievement writes disabled (`sub_822C1188` returns 0), no achievement toasts, and the ReXGlue achievements overlay is unbound.
-- Fixed real-time 30 Hz simulation independent of FPS cap; cap choices exactly 30, 60, 120, 240, unlocked; high-cap guest video mode scaling at startup.
+- Fixed real-time 30 Hz simulation independent of FPS cap; cap choices exactly 30, 60, 120, 240, unlocked; high-cap guest video mode scaling at startup (default on; opt-out toggle in F6/launcher or `scale_internal_resolution_for_fps = false` under `[mad3]` in `Madagascar3.toml`).
 - Story mission skips for missions 5, 7, 9, 15, 20, 22, 29, 31, 35, 41, 43, 47, 48, including dialogue/subtitle relocation across all cities/languages.
 - Story > Replay menu at runtime: completed main missions only; real descriptions in host overlay; in-game descriptions empty; launch in replay mode; return to hub after completion; pause-menu Restart still reloads mission.
 - Minigames city-map menu: Poster Race, Escape, Supply Sprint(s), mail delivery/deliveries, Banana Dash per city; option label `Minigames`; BananaHavoc promotional flags forced active; launch in replay mode; return to hub.

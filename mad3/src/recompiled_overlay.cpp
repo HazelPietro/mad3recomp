@@ -35,6 +35,9 @@ constexpr ResolutionOption kRenderResolutions[] = {
     {1280, 720, "1280 x 720 - HD"},
     {1600, 900, "1600 x 900"},
     {1920, 1080, "1920 x 1080 - Full HD (fast GPU)"},
+    {2560, 1440, "2560 x 1440 - QHD"},
+    {3200, 1800, "3200 x 1800 - 1800p"},
+    {3840, 2160, "3840 x 2160 - 4K UHD (very high GPU load)"},
 };
 
 constexpr ResolutionOption kWindowSizes[] = {
@@ -42,6 +45,9 @@ constexpr ResolutionOption kWindowSizes[] = {
     {1280, 720, "1280 x 720"},
     {1600, 900, "1600 x 900"},
     {1920, 1080, "1920 x 1080"},
+    {2560, 1440, "2560 x 1440 - QHD"},
+    {3200, 1800, "3200 x 1800 - 1800p"},
+    {3840, 2160, "3840 x 2160 - 4K UHD"},
 };
 
 constexpr const char* kFxaaOptions[] = {"Off", "FXAA", "FXAA Extreme"};
@@ -188,6 +194,7 @@ class RecompiledOverlayDialog final : public rex::ui::DialogBase {
     scale_index_ = std::clamp(gfx.resolution_scale_x.Get() - 1, 0, 1);
     fps_cap_index_ = FpsCapIndexFromValue(GetSetting("gpu.frame_limit"));
     present_dither_ = GetSetting("gpu.xenos.present_dither") == "true";
+    scale_internal_for_fps_ = GetSetting("mad3.scale_internal_resolution_for_fps") != "false";
   }
 
   void DrawInputSection() {
@@ -257,8 +264,9 @@ class RecompiledOverlayDialog final : public rex::ui::DialogBase {
     ImGui::TextDisabled("applies immediately");
 
     ImGui::TextUnformatted("Window size:");
+    constexpr int kWindowButtonsPerRow = 4;
     for (int i = 0; i < static_cast<int>(std::size(kWindowSizes)); ++i) {
-      if (i > 0) ImGui::SameLine();
+      if (i > 0 && i % kWindowButtonsPerRow != 0) ImGui::SameLine();
       const bool selected = (window_index_ == i && !fullscreen_);
       if (selected) ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.25f, 0.47f, 0.75f, 1.0f));
       if (ImGui::Button(kWindowSizes[i].label, ImVec2(150.0f, 0.0f))) {
@@ -294,7 +302,11 @@ class RecompiledOverlayDialog final : public rex::ui::DialogBase {
     ImGui::TextDisabled("requires a game restart");
     ImGui::TextWrapped(
         "Higher render resolutions look sharper but cost GPU time. On integrated Radeon graphics "
-        "854 x 480 or 960 x 540 keeps the game at full speed; 1280 x 720 needs a faster GPU.");
+        "854 x 480 or 960 x 540 keeps the game at full speed; 1280 x 720 needs a faster GPU and "
+        "QHD/1800p/4K need a high-end GPU. Pick 3840 x 2160 for both render and window size for "
+        "4K output; full 4K internal rendering requires keeping the FPS cap at 30 or disabling "
+        "high-FPS resolution scaling below, since higher startup caps scale the internal mode "
+        "down by default.");
   }
 
   void DrawGraphicsSection() {
@@ -363,11 +375,24 @@ class RecompiledOverlayDialog final : public rex::ui::DialogBase {
     ImGui::SameLine();
     ImGui::TextDisabled("display frame cap; game simulation stays 30 Hz");
 
+    if (ImGui::Checkbox("Scale internal resolution for high FPS caps",
+                        &scale_internal_for_fps_)) {
+      if (SetSetting("mad3.scale_internal_resolution_for_fps",
+                     scale_internal_for_fps_ ? "true" : "false")) {
+        PersistSettings();
+        status_message_ =
+            "Resolution scaling for high FPS caps changed; restart required.";
+        status_time_ = ImGui::GetTime();
+      }
+    }
+    ImGui::SameLine();
+    ImGui::TextDisabled("startup only; off keeps the full render mode at high caps");
+
     const auto pending = REX_SETTINGS().GetRestartPending();
     if (!pending.empty()) {
       ImGui::Spacing();
       ImGui::TextColored(ImVec4(1.0f, 0.85f, 0.35f, 1.0f),
-                         "%d graphics option(s) need a restart to take effect.",
+                         "%d option(s) need a restart to take effect.",
                          static_cast<int>(pending.size()));
       ImGui::SameLine();
       if (ImGui::Button("Save and restart now", ImVec2(190.0f, 0.0f))) {
@@ -403,6 +428,7 @@ class RecompiledOverlayDialog final : public rex::ui::DialogBase {
   int fps_cap_index_ = 0;
   bool fullscreen_ = false;
   bool present_dither_ = false;
+  bool scale_internal_for_fps_ = true;
   bool close_requested_ = false;
   std::string status_message_;
   float status_time_ = -100.0f;

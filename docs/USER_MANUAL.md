@@ -28,13 +28,21 @@ The launcher is the recommended way to start the game:
        Keyboard 2, Controller 1-4, None), saved to input.ini. Player 3 and 4
        slots were removed from the launcher and F6 menu because the game only
        uses two players; input.ini writes p3/p4 as auto for compatibility.
-     - Resolution and display: 960x540 / 1280x720 / 1600x900 / 1920x1080
-       window, borderless fullscreen, render resolution 854x480 / 960x540 /
-       1280x720 / 1600x900 / 1920x1080, and FPS cap: 30 / 60 / 120 / 240 /
-       Unlocked. The FPS cap limits rendered/presented frames; the game
-       simulation always runs at a fixed 30 Hz regardless of the cap.
+     - Resolution and display: 960x540 / 1280x720 / 1600x900 / 1920x1080 /
+       2560x1440 / 3200x1800 / 3840x2160 window, borderless fullscreen, render
+       resolution 854x480 / 960x540 / 1280x720 / 1600x900 / 1920x1080 /
+       2560x1440 / 3200x1800 / 3840x2160, and FPS cap: 30 / 60 / 120 / 240 /
+       Unlocked. 3840x2160 is the largest render preset; ReXGlue video-mode
+       settings accept up to 4095 px per axis. Window presets only request the
+       output window size and do not change the internal render resolution. The
+       FPS cap limits rendered/presented frames; the game simulation always
+       runs at a fixed 30 Hz regardless of the cap. "Scale internal resolution
+       for high FPS caps" (on by default) controls the startup high-FPS video
+       mode scaling; turning it off keeps the chosen render mode at every cap
+       (saved as mad3.scale_internal_resolution_for_fps in Madagascar3.toml).
      - Graphics and shaders: anisotropic filtering 1x-16x, FXAA Off/FXAA/
-       FXAA Extreme, supersampling 1x/2x, presentation dither on/off.
+       FXAA Extreme, supersampling 1x/2x, presentation dither on/off, and
+       high-FPS internal resolution scaling on/off.
      - On-screen tools: FPS counter, RTA speedrun timer, and IGT speedrun
        timer (pauses while a loading screen is active). Saved to launcher.ini
        and drawn in-game without blocking input. While playing:
@@ -123,10 +131,27 @@ New in the "Recompiled" build
 
    Resolution and display
      - Fullscreen (borderless) checkbox and 960x540 / 1280x720 / 1600x900 /
-       1920x1080 window presets apply immediately.
+       1920x1080 / 2560x1440 / 3200x1800 / 3840x2160 window presets apply
+       immediately. Window presets only request the output window size; the
+       display or window manager may constrain the actual window and they do
+       not increase internal render resolution.
      - Render resolution (internal 3D resolution): 854x480, 960x540, 1280x720,
-       1600x900, 1920x1080. Select one and press
-       "Apply render resolution and restart" (the game restarts itself).
+       1600x900, 1920x1080, 2560x1440, 3200x1800, 3840x2160. Select one and
+       press "Apply render resolution and restart" (the game restarts itself).
+       QHD, 1800p and 4K modes need a high-end GPU. These presets stop at 4K
+       UHD; the ReXGlue video-mode settings accept up to 4095 px per axis, and
+       supersampling is configured separately. To run native 4K internal
+       rendering with 4K output, choose 3840x2160 in both the render-resolution
+       and window-size lists and either keep the FPS cap at 30 or turn off
+       "Scale internal resolution for high FPS caps": by default the
+       high-FPS-cap policy scales the internal guest mode at startup (60 FPS ->
+       75%, 2880x1620; 120/240/Unlocked -> 56.25%, 2160x1214 after even
+       rounding), and changing the cap live does not change it until restart.
+       With scaling disabled, the full chosen render mode is kept at high
+       caps, which increases GPU load. Higher caps still present at the
+       configured output size. Borderless fullscreen uses the selected
+       display's desktop mode; a windowed 3840x2160 preset requests a
+       3840x2160 window, which the display or window manager may constrain.
 
    Graphics and shaders (optional improvements)
      - Anisotropic filtering: 1x, 2x, 4x, 8x, 16x (applies immediately).
@@ -134,7 +159,11 @@ New in the "Recompiled" build
      - Supersampling render scale: 1x or 2x (on restart; 2x is demanding).
      - Dither presentation: on/off (applies immediately; reduces banding).
      - FPS cap: 30 / 60 / 120 / 240 / Unlocked (applies immediately). This
-       caps displayed frames only; game simulation stays at 30 Hz.
+       caps displayed frames only; game simulation stays 30 Hz.
+     - Scale internal resolution for high FPS caps: on by default; turning it
+       off keeps the full chosen render resolution at 60/120/240/Unlocked
+       instead of scaling the guest video mode down at startup. Restart
+       required; applies to the FPS cap selected at startup.
      A "Save and restart now" button appears when a restart is needed.
 
 3. On-screen tools and speedrun timers (launcher options)
@@ -308,7 +337,11 @@ New in the "Recompiled" build
    scaled down at startup (60 -> 75% width/height, 120/240/Unlocked -> 56.25%)
    so the 3D mission renderer fits between the 30 Hz unique frames without
    lowering the simulation rate; 30 keeps the full configured render mode.
-   Changing the cap after startup keeps the resolution chosen at launch.
+   Turn off "Scale internal resolution for high FPS caps" in the F6 menu or
+   launcher (or add scale_internal_resolution_for_fps = false under [mad3] in
+   Madagascar3.toml) to keep the full configured render mode at high caps;
+   this increases GPU load. Changing the cap after startup keeps the
+   resolution chosen at launch.
    Performance defaults: Vulkan renderer, 854x480 internal 3D resolution,
    1280x720 window, 1x anisotropic filtering, FPS cap 30, guest VSync off.
    Higher render resolutions or higher FPS caps need a correspondingly faster
@@ -418,6 +451,7 @@ Command-line examples:
   Madagascar3.exe --ui.window_width=1600 --ui.window_height=900
   Madagascar3.exe --ui.video_mode_width=960 --ui.video_mode_height=540
   Madagascar3.exe --gpu.driver=d3d12
+  Madagascar3.exe --mad3.scale_internal_resolution_for_fps=false
 
 Requirements and performance notes
 ----------------------------------

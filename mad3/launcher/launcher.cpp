@@ -62,6 +62,7 @@ enum ControlId : int {
   IDC_EXIT = 131,
   IDC_BOTTOM_STATUS = 132,
   IDC_FPS_LIMIT = 133,
+  IDC_SCALE_FPS = 134,
 };
 
 constexpr UINT WM_APP_VERIFY_STORED = WM_APP + 1;
@@ -78,6 +79,9 @@ constexpr ResolutionOption kRenderResolutions[] = {
     {1280, 720, L"1280 x 720 - HD"},
     {1600, 900, L"1600 x 900"},
     {1920, 1080, L"1920 x 1080 - Full HD (fast GPU)"},
+    {2560, 1440, L"2560 x 1440 - QHD"},
+    {3200, 1800, L"3200 x 1800 - 1800p"},
+    {3840, 2160, L"3840 x 2160 - 4K UHD (very high GPU load)"},
 };
 
 constexpr ResolutionOption kWindowSizes[] = {
@@ -85,6 +89,9 @@ constexpr ResolutionOption kWindowSizes[] = {
     {1280, 720, L"1280 x 720"},
     {1600, 900, L"1600 x 900"},
     {1920, 1080, L"1920 x 1080"},
+    {2560, 1440, L"2560 x 1440 - QHD"},
+    {3200, 1800, L"3200 x 1800 - 1800p"},
+    {3840, 2160, L"3840 x 2160 - 4K UHD"},
 };
 
 constexpr const wchar_t* kInputLabels[] = {
@@ -126,6 +133,7 @@ struct AppState {
   HWND comboFxaa = nullptr;
   HWND comboScale = nullptr;
   HWND chkDither = nullptr;
+  HWND chkScaleFps = nullptr;
   HWND chkFps = nullptr;
   HWND chkRta = nullptr;
   HWND chkIgt = nullptr;
@@ -169,6 +177,7 @@ struct AppState {
   int fpsLimitIdx = 0;
   bool fullscreen = false;
   bool dither = false;
+  bool scaleInternalForFps = true;
 
   // On-screen tools written to launcher.ini and read by the game.
   bool fpsCounter = false;
@@ -471,6 +480,8 @@ void LoadConfig() {
   if (g.driver != "vulkan" && g.driver != "d3d12") g.driver = "vulkan";
   g.vsync = false;  // always disabled by the game; ignore old true in existing configs
   g.fpsLimitIdx = FindFpsLimitIndex(get("gpu.frame_limit", "30"));
+  g.scaleInternalForFps =
+      ParseBool(get("mad3.scale_internal_resolution_for_fps", "true"), true);
   g.hidDrivers = get("hid.drivers", "sdl3,xinput");
   g.mnkMode = ParseBool(get("hid.mnk_mode", "false"), false);
 
@@ -619,6 +630,7 @@ bool WriteSettings() {
       {"gpu.xenos", "swap_post_effect", std::string("'") + kFxaaValues[g.fxaaIdx] + "'"},
       {"hid", "drivers", "'" + g.hidDrivers + "'"},
       {"hid", "mnk_mode", g.mnkMode ? "true" : "false"},
+      {"mad3", "scale_internal_resolution_for_fps", g.scaleInternalForFps ? "true" : "false"},
       {"ui", "fullscreen", g.fullscreen ? "true" : "false"},
       {"ui", "title", "'Madagascar 3: The Video Game Recompiled'"},
       {"ui", "video_mode_height", std::to_string(kRenderResolutions[g.renderIdx].height)},
@@ -674,6 +686,8 @@ void SyncFromControls(HWND hwnd) {
   if (sel >= 0 && sel < 2) g.scaleIdx = sel;
   g.fullscreen = SendDlgItemMessageW(hwnd, IDC_FULLSCREEN, BM_GETCHECK, 0, 0) == BST_CHECKED;
   g.dither = SendDlgItemMessageW(hwnd, IDC_DITHER, BM_GETCHECK, 0, 0) == BST_CHECKED;
+  g.scaleInternalForFps =
+      SendDlgItemMessageW(hwnd, IDC_SCALE_FPS, BM_GETCHECK, 0, 0) == BST_CHECKED;
   g.fpsCounter = SendDlgItemMessageW(hwnd, IDC_FPS_COUNTER, BM_GETCHECK, 0, 0) == BST_CHECKED;
   g.rtaTimer = SendDlgItemMessageW(hwnd, IDC_RTA_TIMER, BM_GETCHECK, 0, 0) == BST_CHECKED;
   g.igtTimer = SendDlgItemMessageW(hwnd, IDC_IGT_TIMER, BM_GETCHECK, 0, 0) == BST_CHECKED;
@@ -842,6 +856,12 @@ void CreateControls(HWND hwnd) {
   PopulateCombo(g.comboFpsLimit, kFpsLimitLabels, kFpsLimitCount, g.fpsLimitIdx);
   create(L"STATIC", L"Game simulation stays 30 Hz regardless of this cap.", staticStyle, 0, 0,
          400, 404, 350, 20);
+  g.chkScaleFps = create(L"BUTTON", L"Scale internal resolution for high FPS caps",
+                         BS_AUTOCHECKBOX | WS_TABSTOP, 0, IDC_SCALE_FPS, 28, 433, 320, 22);
+  SendMessageW(g.chkScaleFps, BM_SETCHECK,
+               g.scaleInternalForFps ? BST_CHECKED : BST_UNCHECKED, 0);
+  create(L"STATIC", L"Off keeps the full render mode at high caps; restart required.",
+         staticStyle, 0, 0, 356, 435, 390, 20);
 
   // Graphics section.
   create(L"STATIC", L"Anisotropic filtering:", staticStyle, 0, 0, 28, 490, 160, 20);

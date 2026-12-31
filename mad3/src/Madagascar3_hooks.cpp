@@ -4606,6 +4606,8 @@ REX_HOOK_RAW(sub_821E8858) {
 // the window with the title's aspect ratio) while keeping full resolution for
 // the 30 fps profile.  The selected profile is read at startup; changing the
 // FPS cap live does not change the console video mode until restart.
+// Opt out with mad3.scale_internal_resolution_for_fps = false to keep the full
+// configured internal mode at every startup FPS cap.
 // ---------------------------------------------------------------------------
 namespace {
 
@@ -4621,13 +4623,17 @@ Mad3VideoModeOverride g_mad3_video_mode_override;
 void Mad3InitVideoModeOverride() {
   if (g_mad3_video_mode_override.initialized) return;
   g_mad3_video_mode_override.initialized = true;
+  const bool scale_for_fps =
+      Mad3SettingText("mad3.scale_internal_resolution_for_fps") != "false";
   const std::string cap_text = Mad3SettingText("gpu.frame_limit");
   double cap = 30.0;
   char* end = nullptr;
   const double parsed = std::strtod(cap_text.c_str(), &end);
   if (end != cap_text.c_str()) cap = parsed;
   g_mad3_video_mode_override.cap = cap;
-  if (cap > 0.0 && cap <= 35.0) {
+  REXLOG_INFO("MAD3 video: high-FPS internal resolution scaling {}",
+              scale_for_fps ? "enabled" : "disabled");
+  if (!scale_for_fps || (cap > 0.0 && cap <= 35.0)) {
     g_mad3_video_mode_override.active = false;
     g_mad3_video_mode_override.factor = 1.0;
   } else if (cap > 0.0 && cap <= 60.0) {

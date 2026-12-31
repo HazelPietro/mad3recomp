@@ -121,6 +121,7 @@ Frame loops with accumulated fixed-step update calls:
   - cap <=35 -> full mode
   - cap <=60 -> factor 0.75
   - cap >60 / unlocked -> factor 0.5625
+- `mad3.scale_internal_resolution_for_fps` (bool, default `true`, requires restart) is registered from `main.cpp` (`Mad3Settings`, scope `mad3`); setting it to `false` skips the cap-based scaling and keeps the full configured video mode at every cap. Both the F6 menu and Windows launcher expose the checkbox.
 - `main.cpp` forces `gpu.vsync=false` and calls `timeBeginPeriod(1)`. Cap choices are 30/60/120/240/Unlocked (`gpu.frame_limit`, 0 = unlocked).
 
 ### 4.3 Story gating and city availability
