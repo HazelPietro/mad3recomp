@@ -625,8 +625,8 @@ bool WriteSettings() {
       {"ui", "video_mode_width", std::to_string(kRenderResolutions[g.renderIdx].width)},
       {"ui", "window_height", std::to_string(kWindowSizes[g.windowIdx].height)},
       {"ui", "window_width", std::to_string(kWindowSizes[g.windowIdx].width)},
-      // Free F7 for the MAD3 HUD timer hotkey (the runtime achievement overlay defaults to F7).
-      {"ui.bind", "achievements", "'F12'"},
+      // Xbox achievements are disabled; keep the runtime achievements overlay unbound.
+      {"ui.bind", "achievements", "''"},
   };
   std::string existing = ReadTextFile(g.configPath);
   return WriteTextFile(g.configPath, MergeToml(existing, updates));

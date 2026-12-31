@@ -1,8 +1,11 @@
 Madagascar 3: The Video Game Recompiled
 =======================================
 
-A native Windows PC recompilation of DreamWorks Madagascar 3: The Video Game
+A native Windows and Linux PC recompilation of DreamWorks Madagascar 3: The Video Game
 (Xbox 360, Title ID 44500801), built with ReXGlue 0.16.1 and Clang.
+
+Version 1.0 - see CHANGELOG.md and the official GitHub releases
+(v1.0-windows and v1.0-linux).
 
 Run
 ---
@@ -50,6 +53,45 @@ game's exact default.xex from that ISO on every launch before it boots the
 title. If there is no launcher-verified disc, or the ISO was moved/changed, a
 direct launch shows a "Game disc required" error and exits; run the launcher
 to locate and verify the disc again.
+
+Linux AppImage (v1.0-linux)
+---------------------------
+The Linux release is a self-contained x86-64 AppImage and has no separate GUI
+launcher; use the in-game F6 options menu and the config files it creates.
+
+Requirements:
+  - x86-64 Linux desktop with Vulkan-capable graphics drivers.
+  - glibc 2.38 or newer (Ubuntu 24.04+, Debian 13+, etc.).
+  - Your own legally owned Xbox 360 disc image of Madagascar 3 (Title ID
+    44500801); no game assets are included in the release.
+
+Quick start:
+  1. Download mad3recomp-x86_64.AppImage and README_LINUX.txt from the
+     v1.0-linux GitHub release and make the AppImage executable:
+       chmod +x mad3recomp-x86_64.AppImage
+  2. Put your own Madagascar 3 .iso next to the AppImage, or pass an explicit
+     path or extracted assets folder:
+       ./mad3recomp-x86_64.AppImage /path/to/game.iso
+       ./mad3recomp-x86_64.AppImage /path/to/extracted/assets
+     (--game_data_root /path/to/game.iso is also accepted.)
+     Extracted assets can alternatively live under
+     ~/.config/Madagascar3/assets/ or in an assets folder next to the AppImage.
+  3. The AppImage verifies the exact default.xex by SHA-256, seeds
+     ~/.config/Madagascar3/Madagascar3.toml, input.ini and launcher.ini
+     (HUD timers enabled), and stores logs under ~/.config/Madagascar3/logs/
+     and saves/shader caches under ~/.config/Madagascar3/user/ (or
+     $XDG_CONFIG_HOME/Madagascar3 if XDG_CONFIG_HOME is set).
+  4. Modded behavior is applied at runtime, so an unmodified ISO/assets works:
+     PC text replacements in all seven languages, story mission skips and
+     progression sync, 1.5x run speed, Story > Replay, Minigames menu (with the
+     localized Minigames label), Publicity Stunt chains, pause HUD fix, F6
+     options menu and F7/F8 HUD timer controls.
+
+The Linux release uses the same feature set as the Windows release; the only
+differences are packaging (AppImage vs zip/launcher) and runtime application
+of the text/mission-skip patches in place of pre-patched Windows assets.
+Xbox/XGI achievements and the runtime achievements overlay are disabled on
+both platforms; the in-game Extras > Achievements list keeps all rows.
 
 New in the "Recompiled" build
 -----------------------------
@@ -201,11 +243,13 @@ New in the "Recompiled" build
        Banana Dash city-map shortcut; runtime hook only) opens the same
        selection dialog with each city's Poster Race, Escape, Supply Sprint(s),
        mail delivery/deliveries and Banana Dash entries, so all of those
-       missions are playable from the Story city map. Minigame launches use
-       replay mode, do not advance story progression, and return to the main
-       hub after completion. The Banana Dash promotional unlock flags are also
-       forced active at runtime, so the Minigames tile is always visible
-       without entering any cheat/promotional code.
+       missions are playable from the Story city map. The option label is
+       patched to "Minigames" in all seven languages using the loc keys
+       (0x0513 City Options / 0x5a97 Banana Dash), not English-text matching.
+       Minigame launches use replay mode, do not advance story progression, and
+       return to the main hub after completion. The Banana Dash promotional
+       unlock flags are also forced active at runtime, so the Minigames tile is
+       always visible without entering any cheat/promotional code.
      - Rome's list starts with Countryside: Mission 1 and Countryside:
        Mission 2 (missions 0 and 1), followed by Rome: Fireworks, Ultimate
        Set of Tools, The Hose and Big Cheese once completed.
@@ -227,15 +271,15 @@ New in the "Recompiled" build
    Original backups of the unmodified assets are in
    Temp\opencode\mad3_original_assets\Maps_full\.
 
-7. Achievements restored
-   All in-game achievements are enabled again: the title's original
-   XGIUserWriteAchievements path (sub_822C1188) runs normally, and the Extras >
-   Achievements menu lists every achievement row (the previous runtime row
-   filtering was removed). Achievement unlocks, toasts and saves therefore work
-   as in the original game, including the city-event, Poster Race, Supply
-   Sprint and mail-delivery achievements that are now playable through the
-   Minigames menu. The runtime's standard Achievements overlay hotkey remains
-   on F12 so F7 stays free for the MAD3 timer HUD.
+7. In-game achievements (Xbox achievements disabled)
+   The in-game Extras > Achievements menu lists every achievement row (the
+   previous runtime row filtering was removed), including the city-event,
+   Poster Race, Supply Sprint and mail-delivery achievements playable through
+   the Minigames menu. Xbox/XGI achievement integration is disabled: the
+   XGIUserWriteAchievements request (sub_822C1188) is bypassed, so there are
+   no Xbox achievement unlock toasts, no Xbox achievement save file writes,
+   and the ReXGlue achievements overlay is unbound (no hotkey; F7/F8 remain
+   the MAD3 HUD timer controls).
 
 8. Fixed 30 Hz game speed, frame-rate-independent (FPS cap option)
    The game simulation now runs at a fixed real-time 30 Hz pace, independent
@@ -440,7 +484,7 @@ Latest changes - offline checks only:
     serializer/relocator; all maps restored original;
   - dialogue relocation and replay-all remain pending a recompiled-code /
     VM-hook implementation; current build has original maps, GAM mission
-    skips, HUD/timers with LT+RT reset, achievements enabled, ISO guard, Press
+    skips, HUD/timers with LT+RT reset, in-game achievements list, ISO guard, Press
     START text and original logo.
 
 Technical notes
@@ -452,9 +496,15 @@ visible players, two keyboard layouts and input.ini), recompiled_overlay.cpp
 loading-screen sampling), direct-launch disc ownership guard in main.cpp, and
 launcher\launcher.cpp (Win32 launcher with options, ISO ownership verification,
 HUD toggles, FPS cap selection and launch). Madagascar3_hooks.cpp applies the
-fixed-30-Hz simulation pacing hook and other runtime fixes; achievements use
-the original game path. Built with ReXGlue SDK 0.16.1, Clang 23.1.7 and Windows SDK
-10.0.26100. Story mission skip patch is stored in
+fixed-30-Hz simulation pacing hook and other runtime fixes; in-game awards
+remain in the original game state while Xbox/XGI achievement writes are disabled.
+The Linux AppImage build uses the same host sources; it applies the PC text
+replacements (all seven languages), mission skips and 1.5x speed at runtime
+when booting your own ISO or extracted assets (see README_LINUX.txt). In-game
+validation on Linux (Italian, 2026-12-31) confirmed the runtime text
+replacements, movescale scan, Minigames label key patch, pause HUD fix and
+disabled Xbox achievement writes. Built with ReXGlue SDK 0.16.1, Clang 23.1.7
+and Windows SDK 10.0.26100. Story mission skip patch is stored in
 assets\Games\0000000100000001.gam; all assets\Maps\*.map files are original.
 
 This project is not affiliated with or endorsed by DreamWorks, Activision,

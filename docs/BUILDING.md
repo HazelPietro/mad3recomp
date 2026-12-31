@@ -13,6 +13,12 @@
 
 The repository intentionally excludes all game assets and runtime DLLs. You must provide them locally.
 
+## Official 1.0 releases
+
+- Windows x64: GitHub release `v1.0-windows`, asset `mad3recomp-windows-x64.zip`.
+- Linux x86-64: GitHub release `v1.0-linux`, assets `mad3recomp-x86_64.AppImage` and `README_LINUX.txt`.
+- SHA-256 checksums are included in each release's notes and `SHA256SUMS-*.txt` assets. Neither release contains game assets or ISO data.
+
 ## 1. Assets
 
 The ReXGlue manifest (`mad3/Madagascar3_manifest.toml`) expects:
@@ -85,6 +91,10 @@ The launcher writes config and verifies the ISO before launch. Directly launchin
 3. Verify the SHA-256 of the runtime exe matches the build output.
 4. Verify the local GAM hash is still `FF66E417...` (if assets are present).
 5. Ask the user to test in-game; inspect the latest `logs/Madagascar3.log` if needed.
+
+## Linux build and AppImage (summary)
+
+The same host sources build on Linux with ReXGlue SDK 0.16.1 (Clang 20 and lld; the AppImage build uses clang++-20 with `--gcc-install-dir=/usr/lib/gcc/x86_64-linux-gnu/13`). Configure with `-DCMAKE_PREFIX_PATH=<rexglue-sdk-linux>/lib/cmake/rexglue` and build the `linux-amd64-release` preset (see `mad3/CMakePresets.json`). The AppImage contains only the executable and runtime libraries; `AppRun` seeds `~/.config/Madagascar3/{Madagascar3.toml,input.ini,launcher.ini}` (HUD timers enabled), resolves your own `.iso` next to the AppImage or an explicit path, and passes it as `--game_data_root`. The Linux executable verifies `default.xex` by SHA-256 from extracted assets or by scanning the ISO. Runtime hooks apply the PC text replacements (all seven languages), mission skips with `gsProgression` sync, and 1.5x speed on the original disc data; the app also patches the localized Minigames label (loc keys `0x0513`/`0x5a97`) and the AppImage is built with max GLIBC dependency 2.38. This path was validated in-game (Italian run, see `CHANGELOG.md`).
 
 ## Troubleshooting
 

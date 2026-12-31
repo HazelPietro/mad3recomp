@@ -13,6 +13,9 @@
 
 #if REX_PLATFORM_WIN32
 #include <windows.h>
+#else
+#include <rex/hid/input_system.h>
+#include <rex/input_keys.h>
 #endif
 
 #include <imgui.h>
@@ -315,7 +318,20 @@ class HudOverlayDialog final : public rex::ui::DialogBase {
     f7_down_ = f7;
     f8_down_ = f8;
 #else
-    (void)now;
+    const bool focused = ui_ == nullptr || ui_->IsFocused();
+    bool f7 = false;
+    bool f8 = false;
+    if (focused) {
+      if (rex::hid::IInputSystem* input = REX_INPUT()) {
+        using rex::VirtualKey;
+        f7 = input->IsKeyDown(VirtualKey::kF7);
+        f8 = input->IsKeyDown(VirtualKey::kF8);
+      }
+    }
+    if (f7 && !f7_down_) ToggleRunning();
+    if (f8 && !f8_down_) ResetTimers();
+    f7_down_ = f7;
+    f8_down_ = f8;
 #endif
     const bool combo = IsRawBackStartComboHeld();
     if (combo && !combo_down_) ToggleRunning();

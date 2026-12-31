@@ -18,7 +18,7 @@ This file records hard constraints and practical workflow rules for working on t
 - Window title `"Madagascar 3: The Video Game Recompiled"`, original logo, PC text replacements, Press START -> Recompiled.
 - P3/P4 slots removed; no OBS mode.
 - ISO ownership guard (launcher + direct-launch guard).
-- Achievements enabled: original XGI write path (`sub_822C1188` unhooked) and all Extras > Achievements rows visible.
+- In-game achievements only: all Extras > Achievements rows visible (Awards TableQuery filter removed); Xbox/XGI achievement writes disabled (`sub_822C1188` returns 0), no achievement toasts, and the ReXGlue achievements overlay is unbound.
 - Fixed real-time 30 Hz simulation independent of FPS cap; cap choices exactly 30, 60, 120, 240, unlocked; high-cap guest video mode scaling at startup.
 - Story mission skips for missions 5, 7, 9, 15, 20, 22, 29, 31, 35, 41, 43, 47, 48, including dialogue/subtitle relocation across all cities/languages.
 - Story > Replay menu at runtime: completed main missions only; real descriptions in host overlay; in-game descriptions empty; launch in replay mode; return to hub after completion; pause-menu Restart still reloads mission.
@@ -28,7 +28,9 @@ This file records hard constraints and practical workflow rules for working on t
 - Pause/unpause must not make the HUD disappear.
 - Circus kiosk city gating follows story progress; London Circus skip must not return.
 - RTA/IGT timers: `MM:SS.mmm` under 1 hour, `H:MM:SS.mmm` at/past 1 hour; F7/Back+Start pause, F8/hold LT+RT reset; auto-reset on new story.
-- HUD overlay hotkey F12 remains for runtime achievements overlay; F7/F8 are timer controls.
+- F7/F8 are timer controls; the runtime achievements overlay is disabled and unbound (no default hotkey).
+- Linux x86-64 AppImage build (`v1.0-linux`): no bundled game assets; `default.xex` SHA-256 ownership check from extracted assets or GDFX ISO scan; runtime PC text replacements (all 7 languages), runtime mission-skip progression sync in `gsProgression` slots 0/4, 64 MiB retrying movescale scanner, localized Minigames label via loc keys `0x0513`/`0x5a97`, F6/F7/F8 support, AppImage `AppRun` config seeding; max GLIBC 2.38.
+- Official 1.0 releases: `v1.0-windows` (`mad3recomp-windows-x64.zip`) and `v1.0-linux` (`mad3recomp-x86_64.AppImage` + `README_LINUX.txt`); no game assets are ever included in releases.
 
 ## Build workflow
 
@@ -48,12 +50,14 @@ The build requires local extracted assets at `mad3/assets/` (at minimum `assets/
 ## Where the code lives
 
 - `mad3/src/Madagascar3_hooks.cpp` - all runtime hooks and behavior changes (main file to edit).
-- `mad3/src/main.cpp` - runtime startup, disc guard, VSync forcing, timer resolution, F12 binding.
+- `mad3/src/main.cpp` - runtime startup, disc guard, VSync forcing, timer resolution, unbinding the runtime achievements overlay, Linux ISO/assets guard and config path handling.
 - `mad3/src/input_router.cpp` - XAM input routing, P1/P2 controller/keyboard assignments, `input.ini`.
 - `mad3/src/recompiled_overlay.cpp` - in-game F6 ImGui options menu.
 - `mad3/src/hud_overlay.cpp` - FPS/RTA/IGT overlay rendering, formatting, loading-screen detection.
 - `mad3/launcher/launcher.cpp` - Win32 launcher, ISO verification, options UI.
 - `mad3/src/dialogue_data.h`, `mission_desc_data.h` - generated localized subtitle/objective tables compiled into the exe.
+- `mad3/src/loc_text_data.h` - generated localized PC/Recompiled text replacements applied at runtime on Linux ISO/assets.
+- `CHANGELOG.md` - release history (official 1.0 Windows and Linux releases).
 - `mad3/tools/` - offline helpers for LOC/logo/badge patching.
 
 See `docs/DEVELOPMENT.md` for hook addresses, state machines, mission/map indices, and implementation notes.

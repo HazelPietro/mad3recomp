@@ -1,5 +1,6 @@
 // Madagascar3 - ReXGlue Recompiled Project
 
+#include <rex/platform.h>
 #include <rex/ppc/hook.h>
 #include <rex/ppc/recompiled_code.h>
 #include <rex/kernel/guest_memory.h>
@@ -7,6 +8,10 @@
 #include <rex/kernel/title_runtime.h>
 #include <rex/gpu/graphics_system.h>
 #include <rex/settings_registry.h>
+#if !REX_PLATFORM_WIN32
+#include <rex/kernel/xboxkrnl.h>
+#include <rex/ui/ui_system.h>
+#endif
 
 #include <algorithm>
 #include <array>
@@ -24,13 +29,47 @@
 #include <vector>
 #include <unordered_set>
 
+#if REX_PLATFORM_WIN32
 #include <windows.h>
+#endif
 
 #include "generated/default/Madagascar3_funcs.h"
 #include "dialogue_data.h"
 #include "hud_overlay.h"
+#include "loc_text_data.h"
 #include "mission_desc_data.h"
 #include "mission_replay.h"
+
+// Set by the host before title launch: true when the loaded game data is the
+// original (unpatched) GAM and mission-skip progression must be applied at
+// runtime instead of via a pre-patched GAM file.
+std::atomic<bool> g_runtime_mission_skip_enabled{false};
+void Mad3SetRuntimeMissionSkipEnabled(bool enabled) {
+  g_runtime_mission_skip_enabled.store(enabled, std::memory_order_release);
+}
+
+// Runtime .loc text substitutions are only needed when booting unmodified disc
+// data (Linux ISO/assets path). The Windows release assets already contain the
+// patched .loc archives, so keep the scanner off there.
+std::atomic<bool> g_runtime_loc_patch_enabled{false};
+void Mad3SetRuntimeLocPatchEnabled(bool enabled) {
+  g_runtime_loc_patch_enabled.store(enabled, std::memory_order_release);
+}
+
+// Xbox/XGI achievements are intentionally disabled. sub_822C1188 is the
+// title's XGIUserWriteAchievements wrapper (XMsgStartIORequest app 0xFB, msg
+// 0x000B0008). Its callers only check for 997 (X_ERROR_IO_PENDING), so
+// returning 0 succeeds immediately without sending the XGI request: no Xbox
+// achievement unlocks, notifications, or user/achievements writes. The game's
+// own gsAwards / AwardsMgr state still drives the in-game Extras > Achievements
+// menu and progression.
+REX_HOOK_RAW(sub_822C1188) {
+  static std::atomic<int> logged{0};
+  if (logged.fetch_add(1, std::memory_order_relaxed) < 2) {
+    REXLOG_INFO("MAD3 awards: Xbox/XGI achievement writes disabled (in-game awards only)");
+  }
+  ctx.r3.u64 = 0;
+}
 
 // ---------------------------------------------------------------------------
 // Guest-side FPS cap.
@@ -44,6 +83,16 @@
 // 30 Hz simulation pacer below is independent of the present cadence.
 // ---------------------------------------------------------------------------
 namespace {
+
+u64 Mad3TickCount64() {
+#if REX_PLATFORM_WIN32
+  return GetTickCount64();
+#else
+  return static_cast<u64>(std::chrono::duration_cast<std::chrono::milliseconds>(
+                              std::chrono::steady_clock::now().time_since_epoch())
+                              .count());
+#endif
+}
 
 struct Mad3PresentPacer {
   bool initialized = false;
@@ -344,6 +393,7 @@ bool IsAlignedGuestPtr(u32 p) {
 bool IsSafeGuestReadable(const MemoryView& mv, u32 addr, u32 size) {
   if (!IsValidGuestPtr(addr) || size == 0) return false;
   if (static_cast<u64>(addr) + size > 0x100000000ull) return false;
+#if REX_PLATFORM_WIN32
   const u8* host = mv.TranslateVirtual<const u8*>(addr);
   if (!host) return false;
   u64 cur = reinterpret_cast<u64>(host);
@@ -367,6 +417,22 @@ bool IsSafeGuestReadable(const MemoryView& mv, u32 addr, u32 size) {
     cur = region_end;
   }
   return true;
+#else
+  // POSIX: the guest address space tracks per-page read/write permissions; validate
+  // every page in the range through the SDK before any unchecked host access.
+  u32 cur = addr;
+  u32 remain = size;
+  while (remain > 0) {
+    const u32 page_offset = cur & 0xFFFu;
+    u32 chunk = 0x1000u - page_offset;
+    if (chunk > remain) chunk = remain;
+    if (!mv.TryTranslateVirtual<const u8*>(cur)) return false;
+    if (!mv.TryTranslateVirtual<const u8*>(cur + chunk - 1u)) return false;
+    cur += chunk;
+    remain -= chunk;
+  }
+  return true;
+#endif
 }
 
 bool ReadGuestU32(const MemoryView& mv, u32 addr, u32* out) {
@@ -1499,6 +1565,164 @@ void RestoreSameMapSwitch(const MemoryView& mv, const SwitchSwap& swap) {
 }
 
 // ---------------------------------------------------------------------------
+// Runtime localization text replacements.
+//
+// When the game is booted directly from an unmodified ISO/disc extraction, its
+// .loc archives still contain the original "Xbox 360"/"console" and
+// "Press START" strings. Patch loaded gcStringTable entries at runtime so the
+// same visible PC/Recompiled text replacements work without modifying assets.
+// ---------------------------------------------------------------------------
+u32 LocReadU32(const MemoryView& mv, u32 addr) {
+  u32 value = 0;
+  return ReadGuestU32(mv, addr, &value) ? value : 0;
+}
+
+struct LocTextPatch {
+  u32 table;
+  u32 entry;
+  u32 original_text;
+};
+
+std::mutex g_loc_text_mutex;
+std::vector<LocTextPatch> g_loc_text_patches;
+std::vector<u32> g_loc_known_tables;
+std::array<u32, kMad3LocTextReplacementCount> g_loc_replacement_buffers{};
+std::atomic<u64> g_loc_text_last_scan_ms{0};
+
+std::u16string NormalizeNbspTags(const std::u16string& text) {
+  std::u16string out;
+  out.reserve(text.size());
+  static constexpr char16_t kTag[] = u"{nbsp}";
+  for (size_t i = 0; i < text.size(); ++i) {
+    if (text[i] == u'{' && i + 6 <= text.size()) {
+      bool match = true;
+      for (size_t k = 0; k < 6; ++k) {
+        if (text[i + k] != kTag[k]) {
+          match = false;
+          break;
+        }
+      }
+      if (match) {
+        out.push_back(static_cast<char16_t>(0x00A0));
+        i += 5;
+        continue;
+      }
+    }
+    out.push_back(text[i]);
+  }
+  return out;
+}
+
+u32 EnsureLocReplacementBuffer(int index, const std::u16string& text, const MemoryView& mv) {
+  if (index < 0 || index >= kMad3LocTextReplacementCount) return 0;
+  u32 buf = g_loc_replacement_buffers[index];
+  if (buf != 0) return buf;
+  const u32 bytes = static_cast<u32>((text.size() + 1) * sizeof(char16_t));
+  buf = AllocGuest(bytes, 16);
+  if (buf == 0) return 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    mv.TryStore<char16_t>(buf + static_cast<u32>(i * 2), text[i]);
+  }
+  mv.TryStore<char16_t>(buf + static_cast<u32>(text.size() * 2), 0);
+  g_loc_replacement_buffers[index] = buf;
+  return buf;
+}
+
+void PatchLocalizedStringTables(const MemoryView& mv) {
+  if (!g_runtime_loc_patch_enabled.load(std::memory_order_relaxed)) return;
+  const u64 now = Mad3TickCount64();
+  const u64 last = g_loc_text_last_scan_ms.load(std::memory_order_relaxed);
+  if (last != 0 && now - last < 100) return;
+  g_loc_text_last_scan_ms.store(now, std::memory_order_relaxed);
+
+  constexpr u32 kRegistryAddr = 0x8249B800u;
+  constexpr u32 kRegistryCount = 65536u;
+  if (!IsSafeGuestReadable(mv, kRegistryAddr, kRegistryCount * 4u)) return;
+  const u8* reg = mv.TranslateVirtual<const u8*>(kRegistryAddr);
+  if (!reg) return;
+
+  std::array<std::u16string, kMad3LocTextReplacementCount> from_norm;
+  std::array<std::u16string, kMad3LocTextReplacementCount> to_norm;
+  for (int i = 0; i < kMad3LocTextReplacementCount; ++i) {
+    from_norm[i] = NormalizeNbspTags(kMad3LocTextReplacements[i].from);
+    to_norm[i] = NormalizeNbspTags(kMad3LocTextReplacements[i].to);
+  }
+
+  std::lock_guard lock(g_loc_text_mutex);
+  for (u32 i = 0; i < kRegistryCount; ++i) {
+    const u32 off = i * 4u;
+    const u32 obj = (static_cast<u32>(reg[off]) << 24) |
+                    (static_cast<u32>(reg[off + 1]) << 16) |
+                    (static_cast<u32>(reg[off + 2]) << 8) |
+                    static_cast<u32>(reg[off + 3]);
+    if (obj == 0) continue;
+    bool known = false;
+    for (u32 t : g_loc_known_tables) {
+      if (t == obj) {
+        known = true;
+        break;
+      }
+    }
+    if (known) continue;
+    auto vtable = mv.TryLoad<u32>(obj);
+    if (!vtable || *vtable != 0x8200C3F0u) continue;
+    const u32 entries = LocReadU32(mv, obj + 88);
+    if (entries == 0 || !IsSafeGuestReadable(mv, entries - 4u, 4u)) continue;
+    const u32 count = LocReadU32(mv, entries - 4u) & 0x3FFFFFFFu;
+    if (count == 0 || count > 2000 || !IsSafeGuestReadable(mv, entries, count * 4u)) continue;
+    for (u32 j = 0; j < count; ++j) {
+      const u32 entry = LocReadU32(mv, entries + j * 4u);
+      if (entry == 0 || !IsSafeGuestReadable(mv, entry, 36)) continue;
+      const u32 text_ptr = LocReadU32(mv, entry + 24u);
+      if (text_ptr == 0) continue;
+      std::u16string text;
+      if (!ReadGuestUtf16(mv, text_ptr, 1024, &text)) continue;
+      const std::u16string text_norm = NormalizeNbspTags(text);
+      for (int k = 0; k < kMad3LocTextReplacementCount; ++k) {
+        if (text_norm != from_norm[k]) continue;
+        const bool wide_nbsp = text_norm != text;
+        const std::u16string target =
+            wide_nbsp ? to_norm[k] : std::u16string(kMad3LocTextReplacements[k].to);
+        const u32 repl = EnsureLocReplacementBuffer(k, target, mv);
+        if (repl == 0) continue;
+        if (!mv.TryStore<u32>(entry + 24u, repl)) continue;
+        g_loc_text_patches.push_back({obj, entry, text_ptr});
+        std::string matched_ascii;
+        matched_ascii.reserve(from_norm[k].size());
+        for (char16_t c : from_norm[k]) {
+          matched_ascii.push_back(c < 128 ? static_cast<char>(c) : '?');
+        }
+        REXLOG_INFO("MAD3 text: runtime replacement applied in table={:08x} ({})", obj,
+                    matched_ascii);
+        break;
+      }
+    }
+    g_loc_known_tables.push_back(obj);
+  }
+}
+
+void HandleLocTextTableDestroyed(u32 table, const MemoryView& mv) {
+  std::lock_guard lock(g_loc_text_mutex);
+  for (size_t i = 0; i < g_loc_text_patches.size();) {
+    const LocTextPatch rec = g_loc_text_patches[i];
+    if (rec.table != table) {
+      ++i;
+      continue;
+    }
+    mv.TryStore<u32>(rec.entry + 24u, rec.original_text);
+    g_loc_text_patches[i] = g_loc_text_patches.back();
+    g_loc_text_patches.pop_back();
+  }
+  for (size_t i = 0; i < g_loc_known_tables.size(); ++i) {
+    if (g_loc_known_tables[i] == table) {
+      g_loc_known_tables[i] = g_loc_known_tables.back();
+      g_loc_known_tables.pop_back();
+      break;
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // In-game "Minigames" city-map option (runtime hooks; no BEB/map edits).
 //
 // The Story city map has four CityOptions entries handled by DG_MM_Story
@@ -1538,13 +1762,18 @@ u32 EnsureMinigamesGuestText(const MemoryView& mv) {
   return buf;
 }
 
-// Scan loaded gcStringTables for the DG_MM_Story UI table (it contains both
-// "City Options" and "Banana Dash") and replace its "Banana Dash" entry text
-// with "Minigames".  The runtime string table entry pointers are restored before
-// the table is destroyed so the game never frees our allocated buffer.
+// Scan loaded gcStringTables for the DG_MM_Story UI table (identified by the
+// language-independent loc keys 0x0513 "City Options" and 0x5a97 "Banana Dash")
+// and replace the Banana Dash option text with "Minigames".  The runtime entry
+// key at +32 is the big-endian {key_hash16, index16} word serialized in the
+// .loc archive, so matching the hash works for every language (e.g. Italian
+// "Opzioni della citta" / "Banane").  The English text fallback keeps the
+// existing behavior if a table was rebuilt without loc keys.  The runtime
+// string table entry pointers are restored before the table is destroyed so
+// the game never frees our allocated buffer.
 void PatchMinigameMenuText(const MemoryView& mv) {
   if (g_minigame_strings_patched.load(std::memory_order_acquire)) return;
-  const u64 now = GetTickCount64();
+  const u64 now = Mad3TickCount64();
   const u64 last = g_minigame_strings_last_try.load(std::memory_order_relaxed);
   if (last != 0 && now - last < 400) return;
   g_minigame_strings_last_try.store(now, std::memory_order_relaxed);
@@ -1567,17 +1796,24 @@ void PatchMinigameMenuText(const MemoryView& mv) {
     if (entries == 0 || !IsSafeGuestReadable(mv, entries - 4, 4)) continue;
     const u32 count = ReadU32Guest(mv, entries - 4) & 0x3FFFFFFFu;
     if (count == 0 || count > 2000 || !IsSafeGuestReadable(mv, entries, count * 4)) continue;
+    constexpr u32 kCityOptionsKeyHash = 0x0513u;
+    constexpr u32 kBananaDashKeyHash = 0x5A97u;
     bool has_city_options = false;
     std::vector<u32> banana_entries;
     for (u32 j = 0; j < count; ++j) {
       const u32 entry = ReadU32Guest(mv, entries + j * 4);
       if (entry == 0 || !IsSafeGuestReadable(mv, entry, 36)) continue;
+      const u32 entry_key = ReadU32Guest(mv, entry + 32);
+      const u32 key_hash = entry_key >> 16;
       const u32 text_ptr = ReadU32Guest(mv, entry + 24);
-      if (text_ptr == 0) continue;
       std::u16string text;
-      if (!ReadGuestUtf16(mv, text_ptr, 128, &text)) continue;
-      if (text == u"City Options") has_city_options = true;
-      if (text == u"Banana Dash") banana_entries.push_back(entry);
+      if (text_ptr != 0) (void)ReadGuestUtf16(mv, text_ptr, 128, &text);
+      if (key_hash == kCityOptionsKeyHash || text == u"City Options") {
+        has_city_options = true;
+      }
+      if (key_hash == kBananaDashKeyHash || text == u"Banana Dash") {
+        banana_entries.push_back(entry);
+      }
     }
     if (!has_city_options || banana_entries.empty()) continue;
     const u32 repl = EnsureMinigamesGuestText(mv);
@@ -1588,8 +1824,11 @@ void PatchMinigameMenuText(const MemoryView& mv) {
       if (orig == 0) continue;
       if (!mv.TryStore<u32>(entry + 24, repl)) continue;
       g_minigame_text_patches.push_back({obj, entry, orig});
-      REXLOG_INFO("MAD3 minigames: city-map option label patched to Minigames (table={:08x} entry={:08x})",
-                  obj, entry);
+      const u32 entry_key = ReadU32Guest(mv, entry + 32);
+      REXLOG_INFO(
+          "MAD3 minigames: city-map option label patched to Minigames "
+          "(table={:08x} entry={:08x} key={:08x})",
+          obj, entry, entry_key);
     }
     g_minigame_strings_patched.store(true, std::memory_order_release);
     return;
@@ -1784,6 +2023,7 @@ REX_HOOK_RAW(sub_821BDE40) {
       RestorePatchedSubtitleEntries(memory->GetView(), table);
       HandleReplayStringTableDestroyed(table, memory->GetView());
       HandleMinigameStringTableDestroyed(table, memory->GetView());
+      HandleLocTextTableDestroyed(table, memory->GetView());
     }
   }
   __imp__sub_821BDE40(ctx, base);
@@ -1803,7 +2043,7 @@ REX_HOOK_RAW(sub_821E2308) {
   auto* memory = (pending >= 0 || replay_menu || check_pubstunt) ? REX_GUEST_MEMORY() : nullptr;
   if (memory) {
     const MemoryView mv = memory->GetView();
-    const u64 now = GetTickCount64();
+    const u64 now = Mad3TickCount64();
     if (pending >= 0) {
       const u64 arm_deadline = g_pending_replay_deadline_ms.load(std::memory_order_relaxed);
       if (arm_deadline != 0 && now > arm_deadline) {
@@ -2904,7 +3144,7 @@ void ReplayMenuPageInfo(int* page, int* page_count, int* city, int* mission_coun
 void ArmMissionReplay(int mission_id) {
   if (mission_id < 2 || mission_id > 52) return;
   g_pending_replay_mission.store(mission_id, std::memory_order_relaxed);
-  g_pending_replay_deadline_ms.store(GetTickCount64() + 30000, std::memory_order_relaxed);
+  g_pending_replay_deadline_ms.store(Mad3TickCount64() + 30000, std::memory_order_relaxed);
   g_replay_expect_current.store(false, std::memory_order_relaxed);
   g_replay_expect_deadline_ms.store(0, std::memory_order_relaxed);
   REXLOG_INFO("MAD3 replay: armed mission {} (close F6 and press A on any Replay tile)", mission_id);
@@ -2920,7 +3160,7 @@ void CancelMissionReplay() {
 bool IsMissionReplayArmed(int* mission_id) {
   const int pending = g_pending_replay_mission.load(std::memory_order_relaxed);
   const u64 deadline = g_pending_replay_deadline_ms.load(std::memory_order_relaxed);
-  if (pending < 0 || (deadline != 0 && GetTickCount64() > deadline)) {
+  if (pending < 0 || (deadline != 0 && Mad3TickCount64() > deadline)) {
     if (pending >= 0) {
       g_pending_replay_mission.store(-1, std::memory_order_relaxed);
       g_pending_replay_deadline_ms.store(0, std::memory_order_relaxed);
@@ -3124,6 +3364,32 @@ bool WriteExternalFloat(const MemoryView& mv, const char* name, float value) {
   return mv.TryStore<u32>(var + 88u, bits);
 }
 
+// Direct access to a game-state bank slot (same layout the script VM uses via
+// sub_821F2410). Field refs are compressed to {field hash << 16 | slot}; e.g.
+// gsProgression.CurrentMissionID is slot 0 and the story high-water field is
+// slot 4.
+u32 FindGameStateBank(const MemoryView& mv, const char* name) {
+  const u32 var = FindExternalVarObject(mv, name);
+  if (var == 0 || !IsSafeGuestReadable(mv, var + 68u, 4)) return 0;
+  const u32 var_id = ReadU32Safe(mv, var + 68u);
+  if (var_id == 0) return 0;
+  return FindVarBank(mv, var_id);
+}
+
+bool ReadBankSlotFloat(const MemoryView& mv, u32 bank, u32 slot, float* out) {
+  if (bank == 0 || !IsSafeGuestReadable(mv, bank + slot * 4u, 4)) return false;
+  const u32 bits = ReadU32Safe(mv, bank + slot * 4u);
+  std::memcpy(out, &bits, sizeof(float));
+  return true;
+}
+
+bool WriteBankSlotFloat(const MemoryView& mv, u32 bank, u32 slot, float value) {
+  if (bank == 0 || !IsSafeGuestReadable(mv, bank + slot * 4u, 4)) return false;
+  u32 bits = 0;
+  std::memcpy(&bits, &value, sizeof(bits));
+  return mv.TryStore<u32>(bank + slot * 4u, bits);
+}
+
 }  // namespace
 
 // GAME_LoadMap script function invocation (sub_821E8858 is called by the
@@ -3146,6 +3412,8 @@ std::atomic<bool> g_movescale_runtime_patched{false};
 std::atomic<u32> g_player_speed_scale_bits{0x3FC00000u};  // 1.5f
 std::atomic<u32> g_movescale_value_addrs[kMaxMovescaleNodes];
 std::atomic<int> g_movescale_value_count{0};
+std::atomic<u64> g_movescale_last_scan_ms{0};
+std::atomic<int> g_movescale_scan_attempts{0};
 
 void WriteMovescaleRuntimeNodes(const MemoryView& mv, u32 scale_bits) {
   const int count = g_movescale_value_count.load(std::memory_order_acquire);
@@ -3202,6 +3470,10 @@ void ApplyPlayerSpeedForMapLoad(const MemoryView& mv, int map_index) {
   std::memcpy(&bits, &scale, 4);
   const u32 old = g_player_speed_scale_bits.exchange(bits, std::memory_order_acq_rel);
   WriteMovescaleRuntimeNodes(mv, bits);
+  if (!g_movescale_runtime_patched.load(std::memory_order_acquire)) {
+    g_movescale_last_scan_ms.store(0, std::memory_order_relaxed);
+    g_movescale_scan_attempts.store(0, std::memory_order_relaxed);
+  }
   if (old != bits) {
     REXLOG_INFO("MAD3 speed: mapIndex={} mission={} -> movement scale x{:.2f}",
                 map_index, mission_id, scale);
@@ -3209,41 +3481,70 @@ void ApplyPlayerSpeedForMapLoad(const MemoryView& mv, int map_index) {
 }
 
 void PatchMovescaleRuntimeLiterals(const MemoryView& mv, u32 near_addr) {
-  if (g_movescale_runtime_patched.exchange(true, std::memory_order_relaxed)) return;
+  if (g_movescale_runtime_patched.load(std::memory_order_acquire)) return;
+  const u64 now = Mad3TickCount64();
+  const u64 last = g_movescale_last_scan_ms.load(std::memory_order_relaxed);
+  if (last != 0 && now - last < 750) return;
+  const int attempts = g_movescale_scan_attempts.fetch_add(1, std::memory_order_relaxed);
+  if (attempts >= 16) return;
+  g_movescale_last_scan_ms.store(now, std::memory_order_relaxed);
+
   const u32 scale_bits = g_player_speed_scale_bits.load(std::memory_order_acquire);
   float scale = 1.0f;
   std::memcpy(&scale, &scale_bits, 4);
-  const u32 lo = (near_addr > 0x00800000u) ? (near_addr & ~0xFFFu) - 0x00800000u : 0x10000u;
-  const u32 hi = (near_addr < 0xFF000000u) ? (near_addr & ~0xFFFu) + 0x00800000u : 0xFFFF0000u;
+  constexpr u32 kScanRadius = 0x04000000u;  // 64 MiB: the GAM script heap is large
+  const u32 lo = (near_addr > kScanRadius) ? (near_addr & ~0xFFFu) - kScanRadius : 0x10000u;
+  const u32 hi = (near_addr < 0xFC000000u) ? (near_addr & ~0xFFFu) + kScanRadius : 0xFFFF0000u;
   float orig = 1.0f;
   u32 orig_bits = 0;
   std::memcpy(&orig_bits, &orig, 4);
-  const u8 pat_a[8] = {0x00, 0x00, 0x00, 0x0a, 0x82, 0x00, 0xc8, 0x30};
   int patched = 0;
+  u32 first_addr = 0;
+  u32 last_addr = 0;
   for (u32 page = lo; page < hi; page += 0x1000u) {
     if (!IsSafeGuestReadable(mv, page, 0x1000u)) continue;
     const u8* host = mv.TranslateVirtual<const u8*>(page);
     if (!host) continue;
-    for (u32 off = 0; off + 16u <= 0x1000u; ++off) {
-      if (std::memcmp(host + off, pat_a, 8) != 0) continue;
-      const u32 word = (static_cast<u32>(host[off + 12]) << 24) |
-                       (static_cast<u32>(host[off + 13]) << 16) |
-                       (static_cast<u32>(host[off + 14]) << 8) |
-                       static_cast<u32>(host[off + 15]);
-      if (word != orig_bits) continue;
-      const u32 value_addr = page + off + 12u;
-      if (mv.TryStore<u32>(value_addr, scale_bits)) {
-        const int idx = g_movescale_value_count.load(std::memory_order_relaxed);
-        if (idx < kMaxMovescaleNodes) {
-          g_movescale_value_addrs[idx].store(value_addr, std::memory_order_relaxed);
-          g_movescale_value_count.store(idx + 1, std::memory_order_release);
+    // Pattern: 4-byte property marker 0x0000000a, Float node vtable
+    // 0x8200c830 (big-endian), 4 bytes parent/type, then float 1.0f at +12.
+    // Search for the marker byte 0x0a with memchr instead of byte-wise memcmp.
+    u32 q = 3;
+    while (q + 8u <= 0x1000u) {
+      const u8* hit = static_cast<const u8*>(
+          std::memchr(host + q, 0x0a, (0x1000u - 16u - (q - 3u)) + 1u));
+      if (!hit) break;
+      q = static_cast<u32>(hit - host);
+      const u32 off = q - 3u;
+      if (off + 16u > 0x1000u) break;
+      if (host[off] == 0x00 && host[off + 1] == 0x00 && host[off + 2] == 0x00 &&
+          host[off + 4] == 0x82 && host[off + 5] == 0x00 && host[off + 6] == 0xc8 &&
+          host[off + 7] == 0x30) {
+        const u32 word = (static_cast<u32>(host[off + 12]) << 24) |
+                         (static_cast<u32>(host[off + 13]) << 16) |
+                         (static_cast<u32>(host[off + 14]) << 8) |
+                         static_cast<u32>(host[off + 15]);
+        if (word == orig_bits) {
+          const u32 value_addr = page + off + 12u;
+          if (mv.TryStore<u32>(value_addr, scale_bits)) {
+            const int idx = g_movescale_value_count.load(std::memory_order_relaxed);
+            if (idx < kMaxMovescaleNodes) {
+              g_movescale_value_addrs[idx].store(value_addr, std::memory_order_relaxed);
+              g_movescale_value_count.store(idx + 1, std::memory_order_release);
+            }
+            if (patched == 0) first_addr = value_addr;
+            last_addr = value_addr;
+            ++patched;
+          }
         }
-        ++patched;
       }
+      ++q;
     }
   }
-  REXLOG_INFO("MAD3 speed: runtime movescale Float literals registered={} set to x{:.2f}",
-              patched, scale);
+  if (patched > 0) g_movescale_runtime_patched.store(true, std::memory_order_release);
+  REXLOG_INFO(
+      "MAD3 speed: runtime movescale Float literals registered={} set to x{:.2f} "
+      "(near={:08x} range={:08x}..{:08x} first={:08x} last={:08x} attempt={})",
+      patched, scale, near_addr, lo, hi, first_addr, last_addr, attempts + 1);
 }
 
 // Frame-rate-independent simulation pacing.
@@ -3474,6 +3775,7 @@ REX_HOOK_RAW(sub_82165DA8) {
   bool paused = false;
   if (pause_mv) {
     UpdatePauseState(*pause_mv, &paused);
+    PatchLocalizedStringTables(*pause_mv);
     if (paused && ticks > 1) ticks = 1;
   }
   if (ticks > 0) {
@@ -3565,6 +3867,10 @@ REX_HOOK_RAW(sub_822B71B8) {
         }
       }
     }
+    if (auto* memory = REX_GUEST_MEMORY()) {
+      const MemoryView mv = memory->GetView();
+      PatchLocalizedStringTables(mv);
+    }
     for (int i = 0; i < ticks; ++i) {
       const u32 dt_units = Mad3SimNextDelta();
 
@@ -3639,6 +3945,7 @@ REX_HOOK_RAW(sub_822BA4D8) {
   bool paused = false;
   if (pause_mv) {
     UpdatePauseState(*pause_mv, &paused);
+    PatchLocalizedStringTables(*pause_mv);
     if (paused && ticks > 1) ticks = 1;
   }
   if (ticks > 0) {
@@ -3812,6 +4119,10 @@ REX_HOOK_RAW(sub_821E8858) {
       (g_replay_return_state.load(std::memory_order_acquire) == 2 && r3 != 0u);
   bool is_replay_advance_id = false;
   bool suppress_pause_hud_hide = false;
+  bool runtime_advance = false;
+  bool runtime_advance_replay = false;
+  int runtime_skip_extra = 0;
+  int runtime_skip_before = 0;
 
   const bool lookup_reset =
       g_in_beb_map.load(std::memory_order_relaxed) &&
@@ -3835,6 +4146,55 @@ REX_HOOK_RAW(sub_821E8858) {
       if (replay_wait && name_first == static_cast<u8>('M') &&
           GuestNameEqualsSimple(mv, func_obj, "MAP_Mission_AdvanceID")) {
         is_replay_advance_id = true;
+      }
+      if (name_first == static_cast<u8>('M') &&
+          g_runtime_mission_skip_enabled.load(std::memory_order_acquire) &&
+          GuestNameEqualsSimple(mv, func_obj, "MAP_Mission_AdvanceID")) {
+        // On unpatched GAM the original MAP_Mission_AdvanceID only runs
+        // "if (!MAP_ReplayActive) CurrentMission += 1; return" (the
+        // CurrentMissionID clamp / percent / save code after that return is
+        // dead in the disc script). Mimic the patched GAM: pre-add the skip
+        // jump before the original increment and sync gsProgression after.
+        runtime_advance = true;
+        runtime_advance_replay = IsReplayActive(mv);
+        if (!runtime_advance_replay) {
+          float current_f = 0.0f;
+          if (ReadExternalFloat(mv, "CurrentMission", &current_f)) {
+            const int current = static_cast<int>(current_f + (current_f >= 0.0f ? 0.5f : -0.5f));
+            runtime_skip_before = current;
+            int extra = 0;
+            switch (current + 1) {
+              case 5:
+              case 7:
+              case 9:
+              case 15:
+              case 20:
+              case 22:
+              case 29:
+              case 31:
+              case 35:
+              case 41:
+              case 43:
+              case 48:
+                extra = 1;
+                break;
+              case 47:
+                extra = 2;
+                break;
+              default:
+                break;
+            }
+            runtime_skip_extra = extra;
+            if (extra > 0 &&
+                WriteExternalFloat(mv, "CurrentMission", static_cast<float>(current + extra))) {
+              static std::atomic<int> skip_logs{0};
+              if (skip_logs.fetch_add(1, std::memory_order_relaxed) < 24) {
+                REXLOG_INFO("MAD3 skip: runtime story advance {} -> {} (skip +{})", current,
+                            current + extra + 1, extra);
+              }
+            }
+          }
+        }
       }
       if (name_first == static_cast<u8>('U') &&
           g_in_beb_map.load(std::memory_order_relaxed) &&
@@ -4073,6 +4433,56 @@ REX_HOOK_RAW(sub_821E8858) {
   if (suppress_pause_hud_hide) return;
 
   __imp__sub_821E8858(ctx, base);
+
+  if (runtime_advance && !runtime_advance_replay) {
+    auto* memory = REX_GUEST_MEMORY();
+    if (memory) {
+      const MemoryView mv = memory->GetView();
+      float final_mission_f = 0.0f;
+      if (ReadExternalFloat(mv, "CurrentMission", &final_mission_f)) {
+        const int final_mission =
+            static_cast<int>(final_mission_f + (final_mission_f >= 0.0f ? 0.5f : -0.5f));
+        const u32 progression_bank = FindGameStateBank(mv, "gsProgression");
+        float old_id = -1.0f;
+        float old_high = -1.0f;
+        bool id_written = false;
+        bool high_written = false;
+        if (progression_bank != 0) {
+          ReadBankSlotFloat(mv, progression_bank, 0u, &old_id);
+          id_written =
+              WriteBankSlotFloat(mv, progression_bank, 0u, static_cast<float>(final_mission));
+          if (ReadBankSlotFloat(mv, progression_bank, 4u, &old_high)) {
+            if (old_high >= static_cast<float>(final_mission)) {
+              high_written = true;
+            } else {
+              high_written = WriteBankSlotFloat(mv, progression_bank, 4u,
+                                                static_cast<float>(final_mission));
+            }
+          }
+        }
+        static std::atomic<int> sync_logs{0};
+        const int n = sync_logs.fetch_add(1, std::memory_order_relaxed);
+        if (runtime_skip_extra > 0 || n < 3) {
+          REXLOG_INFO(
+              "MAD3 skip: runtime progression sync CurrentMission={} -> {} "
+              "gsProgression.id={:.0f}->{} (bank={:08x}, ok={}) highwater={:.0f}->{:.0f} "
+              "(ok={}) extra={}",
+              runtime_skip_before, final_mission, old_id, final_mission, progression_bank,
+              id_written, old_high,
+              old_high < static_cast<float>(final_mission)
+                  ? static_cast<float>(final_mission)
+                  : old_high,
+              high_written, runtime_skip_extra);
+        }
+      } else {
+        static std::atomic<int> sync_warns{0};
+        if (sync_warns.fetch_add(1, std::memory_order_relaxed) < 4) {
+          REXLOG_WARN("MAD3 skip: runtime progression sync could not read CurrentMission");
+        }
+      }
+    }
+  }
+
   if (is_advance_id &&
       g_pubstunt_stage.load(std::memory_order_relaxed) == 1) {
     // Section 1 finished in replay mode: GAM's MAP_Mission_AdvanceID left
@@ -4177,6 +4587,7 @@ void Mad3PatchGuestVideoMode(u32 guest_ptr) {
 
 }  // namespace
 
+#if REX_PLATFORM_WIN32
 using Mad3HostImportFn = void (*)(PPCContext&, u8*);
 
 static Mad3HostImportFn Mad3ResolveHostImport(const char* name) {
@@ -4197,4 +4608,29 @@ extern "C" void __imp__XGetVideoMode(PPCContext& ctx, u8* base) {
   if (original) original(ctx, base);
   Mad3PatchGuestVideoMode(ctx.r3.u32);
 }
+#else
+extern "C" void __imp__VdQueryVideoMode(PPCContext& ctx, u8* base) {
+  auto* memory = REX_GUEST_MEMORY();
+  if (memory) {
+    const MemoryView mv = memory->GetView();
+    if (auto* mode = mv.TryTranslateVirtual<rex::kernel::X_VIDEO_MODE*>(ctx.r3.u32)) {
+      rex::kernel::xboxkrnl::VdQueryVideoMode(mode);
+    }
+  }
+  Mad3PatchGuestVideoMode(ctx.r3.u32);
+}
+
+extern "C" void __imp__XGetVideoMode(PPCContext& ctx, u8* base) {
+  auto* memory = REX_GUEST_MEMORY();
+  if (memory) {
+    const MemoryView mv = memory->GetView();
+    if (auto* mode = mv.TryTranslateVirtual<rex::kernel::X_VIDEO_MODE*>(ctx.r3.u32)) {
+      if (rex::ui::IUISystem* ui = REX_UI()) {
+        rex::kernel::FillXVideoMode(ui->GetVideoMode(), *mode);
+      }
+    }
+  }
+  Mad3PatchGuestVideoMode(ctx.r3.u32);
+}
+#endif
 

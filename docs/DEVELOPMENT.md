@@ -8,7 +8,7 @@ The project is a ReXGlue 0.16.1 recompilation project:
 
 - **Generated guest code**: `mad3/generated/default/` - 16,336 PowerPC functions in 72 generated C++ translation units plus headers, init/register files, and build metadata.
 - **Host runtime additions** (linked into `Madagascar3.exe`):
-  - `src/main.cpp` - title startup, direct-launch disc ownership guard, `gpu.vsync=false` forcing, `timeBeginPeriod(1)`, and the runtime Achievements overlay binding (`F12`).
+  - `src/main.cpp` - title startup, direct-launch disc ownership guard, `gpu.vsync=false` forcing, `timeBeginPeriod(1)`, and unbinding the runtime achievements overlay.
   - `src/Madagascar3_hooks.cpp` - the vast majority of behavior changes; hooks recompiled guest functions and script VM functions with `REX_HOOK_RAW` / `REX_EXTERN`, and patches runtime script objects in guest memory when maps load.
   - `src/input_router.cpp` - custom XAM input routing for two player slots, two keyboard layouts, controller assignments, `input.ini`, and trigger/stick handling.
   - `src/recompiled_overlay.cpp` - in-game F6 ImGui dialog: player/control assignments, resolution/display, graphics/shaders, FPS cap, HUD toggles.
@@ -20,11 +20,10 @@ The project is a ReXGlue 0.16.1 recompilation project:
   - `patch_loc_text.py` - exact-size UTF-16 replacements in `.loc` archives (`Xbox 360`/`console` -> `PC`, `Press START` -> `Recompiled`).
   - `patch_logo.py`, `make_badge.ps1`, `dxt5.py` - logo/badge texture experiments (original logo is used in the shipped build).
   - `vicious.py` - Vicious archive/LZF helper used by the offline tools.
-- **Metadata** (`mad3/metadata/`): achievement definitions/images from the ReXGlue metadata pipeline.
 
 Runtime config formats:
 
-- `Madagascar3.toml` - ReXGlue settings (`[gpu]`, `[hid]`, `[ui]`, `ui.bind.achievements = 'F12'`, `gpu.frame_limit`, etc.).
+- `Madagascar3.toml` - ReXGlue settings (`[gpu]`, `[hid]`, `[ui]`, `gpu.frame_limit`, etc.); `ui.bind.achievements` is forced empty at runtime.
 - `input.ini` - P1/P2 source assignments; P3/P4 remain `auto` for compatibility.
 - `launcher.ini` - cached ISO path/size/mtime/xex offset and HUD toggles (`fps_counter`, `rta_timer`, `igt_timer`). Contains a local file path; excluded from Git.
 
@@ -147,7 +146,7 @@ The real in-game Story > Replay dialog (`DG_Story_Replay`) is reused at runtime:
 
 - The Story city-map `CityOptions` has four entries: Replay, Free Roam, Publicity Stunt, Banana Dash. `DG_MM_Story OnSelect` dispatches them via a `gcDoSwitch` (`sub_8225D740`) with four cases; case 3 calls `Mission_LaunchBananaHavoc`.
 - `PrepareCityOptionsSwitch` detects that exact switch at runtime (4 cases with float constants `0..3`, case-3 body calling `Mission_LaunchBananaHavoc`), patches the case-3 body pointer to the case-0 body (which opens `DG_Story_Replay`), and logs once. `sub_82233E38` (case match helper) hook sets `g_minigames_mode_requested` true when case 3 matches and false for case 0.
-- `PatchMinigameMenuText` scans loaded `gcStringTable` objects for the `DG_MM_Story` table containing both `"City Options"` and `"Banana Dash"`, replaces the `"Banana Dash"` entry text pointer with an allocated guest-wide `"Minigames"` UTF-16 buffer, and restores the original pointer in the `sub_821BDE40` string-table destructor hook. Triggered on `UI_DG_MM_Story_SetPipsPos` / `UI_DG_MM_Story_GetSelectedPipId` script calls while in BEB.
+- `PatchMinigameMenuText` scans loaded `gcStringTable` objects for the `DG_MM_Story` table identified by the language-independent `.loc` key hashes `0x0513` (`City Options`) and `0x5a97` (`Banana Dash`; e.g. Italian `Opzioni della citt?` / `Banane`), with the English text as fallback. It replaces the city-option entry text pointer with an allocated guest-wide `"Minigames"` UTF-16 buffer and restores the original pointer in the `sub_821BDE40` string-table destructor hook. Triggered on `UI_DG_MM_Story_SetPipsPos` / `UI_DG_MM_Story_GetSelectedPipId` script calls while in BEB.
 - Minigame rows launch through the same replay dialog path, so they stay in replay mode, do not advance story, and return to hub.
 
 ### 4.5 Publicity Stunt two-section chain
@@ -189,13 +188,11 @@ All localized text/audio mapping data is generated offline into `src/dialogue_da
 - Publicity Stunt events (ShowOff + stunt maps, all cities) and the four Escape missions (mission IDs 3, 18, 34, 46): `1.0f`
 - The map-load hook `ApplyPlayerSpeedForMapLoad` chooses the multiplier based on the mission/map state; no map/GAM/LOC file is modified.
 
-### 4.8 Achievements
+### 4.8 In-game achievements (Xbox achievements disabled)
 
-Achievements are fully restored:
-
-- Removed the `sub_822C1188` `XGIUserWriteAchievements` bypass so the original achievement write/notification/save path runs.
-- Removed the runtime Awards TableQuery filter (previously dropped rows `1-4, 12-16, 36` and hooked `sub_822798F0`); all Extras > Achievements rows are listed.
-- `main.cpp` still binds the ReXGlue achievements overlay to `F12` so F7 remains the HUD timer pause key.
+- The in-game Extras > Achievements list is driven by the GAM `Awards` table and game-state awards. The runtime Awards TableQuery row filter was removed (previously dropped rows `1-4, 12-16, 36` and hooked `sub_822798F0`), so all Extras > Achievements rows are listed.
+- Xbox/XGI achievements are disabled: `sub_822C1188` is hooked to return 0 immediately instead of sending the `XGIUserWriteAchievements` request (app 0xFB, msg 0x000B0008). There are no Xbox achievement unlocks, notifications/toasts, or `user/achievements` unlock-file writes; the game's own `gsAwards`/`AwardsMgr` state and progression remain untouched.
+- `main.cpp` sets `ui.bind.achievements` to the empty (unbound) chord in both title and runtime layers, so the ReXGlue achievements overlay cannot be opened (F7/F8 stay free for the HUD timer controls). No achievement metadata/icons are embedded (the `mad3/metadata/` directory was removed).
 
 ### 4.9 Other UI/input features
 
@@ -203,7 +200,17 @@ Achievements are fully restored:
 - **External variable helpers**: `FindExternalVarObject` scans the handle registry for names like `MAP_ReplayActive`, `CurrentMission`, `GameMode`, `Setup_CityIndex`, `IsGamePaused`; scalar values live at var+88 (`f32`).
 - **P1/P2 input**: `input_router.cpp` reads `input.ini` (`p1`/`p2` assignments: auto, keyboard1, keyboard2, controller1..4, none), routes XAM input to guest slots 0/1, and provides two fixed keyboard layouts. P3/P4 remain `auto`.
 - **HUD timers**: `hud_overlay.cpp` draws via `ImGui` (non-blocking), samples loading state from guest global `0x82814EAC` (class id 399 `LoadingScreens` `.ls` asset), and formats timers as described above. `main.cpp`/hooks call `RequestHudTimerReset` on `GAME_ResetExternalsForNewStory`.
-- **PC text replacements**: applied offline to 18 `.loc` archives (exact-size UTF-16 replacements with padding), including all seven languages for autosave/platform labels and Press START; original main-menu logo texture restored.
+- **PC text replacements**: applied offline to 18 `.loc` archives for the Windows release assets (exact-size UTF-16 replacements with padding), including all seven languages for autosave/platform labels and Press START; original main-menu logo texture restored. For unmodified disc data (Linux ISO/direct boot), `PatchLocalizedStringTables` applies the same replacements at runtime via `src/loc_text_data.h` to loaded `gcStringTable` entries and restores the original pointers before table destruction (`sub_821BDE40`).
+
+### 4.10 Linux/AppImage port and runtime asset fallbacks
+
+- `src/main.cpp` and `src/Madagascar3_hooks.cpp` are cross-platform (`REX_PLATFORM_WIN32` guards Windows-only APIs). Linux uses `Mad3TickCount64` (`steady_clock`), POSIX `IsSafeGuestReadable` via `TryTranslateVirtual`, Linux video-mode wrappers (`VdQueryVideoMode`/`XGetVideoMode` through xboxkrnl), and F7/F8 HUD keys through `REX_INPUT()`.
+- Linux disc guard (`VerifyLinuxGameRoot`): accepts extracted assets containing `default.xex` matching SHA-256 `38d0d7e6665c89567b0566dff387d2925a0b7f001367b99fe08bfd48e32fd1a0`, or scans a GDFX ISO for the 64-byte XEX2 prefix and verifies the extracted `default.xex` hash; no game assets are bundled in the AppImage.
+- `CreateGameSource` logs `MAD3 skip: runtime mission-skip progression ...` and sets `Mad3SetRuntimeMissionSkipEnabled(true)` when the loaded GAM is not the pre-patched `FF66E417...` file. The `MAP_Mission_AdvanceID` call hook then adds the skip jump to `CurrentMission` before the original increment and, after the call returns, writes `gsProgression` bank slot 0 (`CurrentMissionID`) to the new mission and raises slot 4 (`HighestMission`) when needed; this matches the patched GAM script without editing the ISO/GAM.
+- `Mad3SetRuntimeLocPatchEnabled(true)` on Linux enables `PatchLocalizedStringTables` scanning loaded string tables and applying `src/loc_text_data.h` exact-size replacements; Windows leaves this off because its `assets` already contain patched `.loc` files.
+- `PatchMovescaleRuntimeLiterals` scans a 64 MiB window around the runtime `INPUT_MoveSpeed` function object (memchr-based marker search), retries on later map loads up to 16 attempts (750 ms throttle) if the script nodes are not allocated yet, and logs `MAD3 speed: runtime movescale Float literals ... near/range/first/last/attempt` for diagnosis.
+- AppImage packaging (`AppRun`): seeds `Madagascar3.toml` (no achievements binding), `input.ini`, `launcher.ini` (HUD timers enabled) under `~/.config/Madagascar3` (or `$XDG_CONFIG_HOME`), sets `LD_LIBRARY_PATH`, auto-detects a single `.iso` next to the AppImage or accepts an explicit ISO/assets path / `--game_data_root`, and bundles ReXGlue `.so`s, SDL3, Tracy, libstdc++/libgcc, and `libvulkan.so.1`. Max GLIBC dependency is 2.38.
+- In-game Linux validation (Italian, 2026-12-31, unmodified ISO): `MAD3 skip: runtime mission-skip progression enabled (original GAM/ISO)`, runtime text replacements for `Saving content...`, `Salvataggio del contenuto...`, Italian autosave message and `Premi START`, movescale `registered=9 set to x1.50 ... attempt=1`, `MAD3 minigames: ... patched to Minigames ... key=5a97000a`, and pause HUD suppression all logged as expected; no Xbox achievement unlock/toast lines. Official release tags: `v1.0-windows` and `v1.0-linux`.
 
 ## 5. Logging and diagnostics
 
@@ -218,7 +225,7 @@ Achievements are fully restored:
 - `MAD3 pubstunt:` - chain stage transitions and redirects
 - `MAD3 dialogue:` - same-map switch swaps, cross-map timeline patches, VO remaps, subtitle table patches, restores
 - `MAD3 igt:` - loading screen started/ended, new-story timer reset
-- `MAD3 awards:` - legacy prefix; row hiding code was removed when achievements were restored
+- `MAD3 awards:` - in-game Awards row diagnostics and the disabled Xbox/XGI achievement write notice
 
 ## 6. Testing checklist for changes
 
@@ -232,7 +239,7 @@ Because the game cannot be launched by automated agents:
    - Replay launch/return-to-hub
    - Minigames tile visibility + each mission type launch/completion
    - Pause/unpause HUD, timers, input/co-op, FPS cap behavior
-   - Achievements menu rows/unlock behavior
+   - In-game Extras > Achievements rows listed; no Xbox achievement toast/overlay/unlock-file writes
 5. Inspect the latest `logs/Madagascar3.log` for the relevant `MAD3 ...` lines and confirm expected state transitions.
 
 ## 7. Git/repository hygiene
